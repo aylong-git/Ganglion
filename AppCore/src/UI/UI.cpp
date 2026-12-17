@@ -28,6 +28,7 @@
 #include "KeyIconCatalog.h"
 #include "SSVEPTargets.h"
 #include "data_filter.h"
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -2945,7 +2946,73 @@ void DrawChecklistPhoto(ImDrawList* draw, ImVec2 a, ImVec2 b, unsigned tex, int 
     draw->AddImage((ImTextureID)(intptr_t)tex, origin, ImVec2(origin.x + w, origin.y + h));
 }
 
+void DrawCenteredText(const char* text) {
+    if (text == nullptr || text[0] == '\0') return;
+    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float originX = ImGui::GetCursorPosX();
+    const char* line = text;
+    while (*line) {
+        const char* end = line;
+        const char* lastSpace = nullptr;
+        while (*end && *end != '\n') {
+            if (*end == ' ') lastSpace = end;
+            const int len = static_cast<int>(end - line + 1);
+            char probe[256];
+            if (len >= static_cast<int>(sizeof(probe))) break;
+            memcpy(probe, line, static_cast<size_t>(len));
+            probe[len] = '\0';
+            if (ImGui::CalcTextSize(probe).x > avail && lastSpace != nullptr && lastSpace > line) {
+                end = lastSpace;
+                break;
+            }
+            ++end;
+        }
+        char buf[256];
+        int len = static_cast<int>(end - line);
+        while (len > 0 && (line[len - 1] == ' ' || line[len - 1] == '\n')) --len;
+        if (len >= static_cast<int>(sizeof(buf))) len = static_cast<int>(sizeof(buf)) - 1;
+        memcpy(buf, line, static_cast<size_t>(len));
+        buf[len] = '\0';
+        const float width = ImGui::CalcTextSize(buf).x;
+        const float shift = (avail - width) * 0.5f;
+        if (shift > 0.0f) ImGui::SetCursorPosX(originX + shift);
+        else ImGui::SetCursorPosX(originX);
+        ImGui::TextUnformatted(buf);
+        if (*end == '\n') ++end;
+        else if (*end == ' ') ++end;
+        else if (end == line) ++end;
+        line = end;
+    }
+}
+
 void DrawWrappedMarkedText(const char* lead, const char* marked, ImFont* boldFont) {
+    float wordsW = 0.0f;
+    const char* measure = lead ? lead : "";
+    while (*measure) {
+        const char* end = measure;
+        while (*end && *end != ' ') ++end;
+        if (*end == ' ') ++end;
+        const int len = static_cast<int>(end - measure);
+        if (len <= 0) break;
+        char word[128];
+        if (len < static_cast<int>(sizeof(word))) {
+            memcpy(word, measure, static_cast<size_t>(len));
+            word[len] = '\0';
+            wordsW += ImGui::CalcTextSize(word).x;
+        }
+        measure = end;
+    }
+    float markW = 0.0f;
+    if (marked != nullptr && marked[0] != '\0') {
+        if (boldFont) ImGui::PushFont(boldFont, ImGui::GetFontSize());
+        markW = ImGui::CalcTextSize(marked).x;
+        if (boldFont) ImGui::PopFont();
+    }
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float total = wordsW + markW;
+    if (total > 0.0f && total < avail) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - total) * 0.5f);
+    }
     const float regionRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     bool placed = false;
 
@@ -3035,6 +3102,208 @@ void DrawChecklistCard(ImDrawList* draw, ImVec2 a, ImVec2 b, bool ready, float d
     draw->AddRect(a, b,
         ready ? IM_COL32(31, 111, 139, 255) : IM_COL32(190, 198, 204, 255),
         12.0f * dpi, 0, 2.0f);
+}
+
+void DrawChecklistStepper(int& current, const bool done[5], float dpi) {
+    const char* names[5] = { "Dongle", "Switch", "Address", "Impedance", "Connect" };
+    const int count = 5;
+    const float radius = 14.0f * dpi;
+    const float top = 6.0f * dpi;
+    const float barH = top + radius * 2.0f + 8.0f * dpi + ImGui::GetTextLineHeight() + 8.0f * dpi;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float inset = 28.0f * dpi;
+    const float span = std::max(1.0f, width - inset * 2.0f);
+    const float left = origin.x + inset;
+    const float cy = origin.y + top + radius;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddLine(ImVec2(left, cy), ImVec2(left + span, cy), IM_COL32(214, 219, 222, 255), 2.0f);
+
+    const ImU32 doneFill = IM_COL32(198, 230, 190, 255);
+    const ImU32 doneInk = IM_COL32(63, 145, 84, 255);
+    const ImU32 futureFill = IM_COL32(255, 255, 255, 255);
+    const ImU32 futureLine = IM_COL32(206, 210, 214, 255);
+
+    for (int i = 0; i < count; ++i) {
+        const float x = left + span * (static_cast<float>(i) / static_cast<float>(count - 1));
+        const ImVec2 center(x, cy);
+        const float hit = radius + 10.0f * dpi;
+        ImGui::SetCursorScreenPos(ImVec2(x - hit, origin.y));
+        ImGui::PushID(4100 + i);
+        ImGui::InvisibleButton("##stepCircle", ImVec2(hit * 2.0f, barH));
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ImGui::IsItemClicked()) current = i;
+        ImGui::PopID();
+
+        const bool on = current == i;
+        const bool tick = done[i];
+        draw->AddCircleFilled(center, radius, (tick || on) ? doneFill : futureFill);
+        draw->AddCircle(center, radius, (tick || on) ? doneInk : futureLine, 0, 2.0f);
+        if (tick) {
+            draw->AddLine(ImVec2(center.x - 6.0f * dpi, center.y + 0.5f * dpi),
+                ImVec2(center.x - 1.5f * dpi, center.y + 5.0f * dpi), doneInk, 2.2f);
+            draw->AddLine(ImVec2(center.x - 1.5f * dpi, center.y + 5.0f * dpi),
+                ImVec2(center.x + 6.5f * dpi, center.y - 4.5f * dpi), doneInk, 2.2f);
+        }
+        else if (on) {
+            draw->AddCircleFilled(center, 4.0f * dpi, doneInk);
+        }
+
+        const ImVec2 labelSize = ImGui::CalcTextSize(names[i]);
+        draw->AddText(ImVec2(x - labelSize.x * 0.5f, cy + radius + 8.0f * dpi),
+            on ? IM_COL32(27, 42, 48, 255) : IM_COL32(120, 128, 134, 255), names[i]);
+    }
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + barH));
+    ImGui::Dummy(ImVec2(width, 0.0f));
+}
+
+void DrawMacPortFields(UIManager& ui, float dpi, const char* scope, char parts[6][3], int& portIdx, float frameW) {
+    static const char* kBoardMacs[] = {
+        "FF:13:86:B0:2F:C0",
+        "F3:AF:DA:59:AE:42",
+        "E3:4E:0F:FE:9D:64",
+        "C6:AB:5E:87:59:06",
+        "EB:66:19:6F:3A:68",
+        "FA:5C:43:80:1E:3C",
+        "E0:35:90:17:3C:90",
+        "C7:5F:52:DB:0A:56",
+        "D9:72:66:E7:3A:EE",
+        "EB:C6:09:5F:FB:0A",
+    };
+    static bool macSuggest = false;
+    static int nextFocusTarget = -1;
+
+    ImGui::PushID(scope);
+    const float availW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float macPortW = (frameW > 1.0f) ? std::min(frameW, availW) : availW;
+    const float frameSpare = availW - macPortW;
+    if (frameSpare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + frameSpare * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * dpi);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 3.0f * dpi);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * dpi, 8.0f * dpi));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.11f, 0.22f, 0.29f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    ImGui::BeginChild("##macPortFrame", ImVec2(macPortW, 0.0f),
+        ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("MAC");
+    ImGui::SameLine();
+
+    bool macActive = false;
+    {
+        const float buttonWidth = 50.0f * dpi;
+        const float spaceBetween = ImGui::GetStyle().ItemSpacing.x;
+        const float rightEdgeX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        const float buttonStartX = rightEdgeX - buttonWidth;
+        const float currentX = ImGui::GetCursorPosX();
+        const float availableForInputsAndColons = buttonStartX - spaceBetween - currentX;
+        const float colonWidth = ImGui::CalcTextSize(":").x * dpi;
+        const float totalColonsWidth = 5.0f * colonWidth;
+        const float singleInputWidth = std::max(18.0f, (availableForInputsAndColons - totalColonsWidth) / 6.0f);
+
+        for (int i = 0; i < 6; ++i) {
+            if (i > 0) {
+                ImGui::SameLine(0, 1.0f);
+                ImGui::Text(":");
+                ImGui::SameLine(0, 1.0f);
+            }
+
+            ImGui::SetNextItemWidth(singleInputWidth);
+            ImGui::PushID(i);
+            if (nextFocusTarget == i) {
+                ImGui::SetKeyboardFocusHere(0);
+                nextFocusTarget = -1;
+            }
+
+            const bool edited = ImGui::InputText("##mac", parts[i], 3, ImGuiInputTextFlags_CharsHexadecimal);
+            if (ImGui::IsItemActive()) macActive = true;
+            if (edited) macSuggest = true;
+            if (edited && strlen(parts[i]) == 2 && i < 5) nextFocusTarget = i + 1;
+            if (ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && i > 0) {
+                if (strlen(parts[i]) == 0 && !edited) nextFocusTarget = i - 1;
+            }
+            ImGui::PopID();
+        }
+
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(buttonStartX);
+        if (ImGui::Button("Clear", ImVec2(buttonWidth, 0))) {
+            for (int i = 0; i < 6; ++i) parts[i][0] = '\0';
+            nextFocusTarget = 0;
+            macSuggest = false;
+        }
+    }
+    if (macActive) macSuggest = true;
+
+    std::string typedHex;
+    for (int i = 0; i < 6; ++i) {
+        for (const char* p = parts[i]; *p; ++p) {
+            typedHex.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(*p))));
+        }
+    }
+    if (macSuggest) {
+        int shown = 0;
+        for (const char* mac : kBoardMacs) {
+            std::string compact;
+            for (const char* p = mac; *p; ++p) {
+                if (*p != ':') compact.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(*p))));
+            }
+            if (!typedHex.empty() && compact.rfind(typedHex, 0) != 0) continue;
+            ImGui::PushID(mac);
+            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.94f, 0.97f, 0.98f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.84f, 0.92f, 0.95f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.75f, 0.86f, 0.90f, 1.0f));
+            const bool chosen = ImGui::Selectable(mac, false, 0, ImVec2(0.0f, ImGui::GetFrameHeight()));
+            const ImVec2 itemMin = ImGui::GetItemRectMin();
+            const ImVec2 itemMax = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddRect(itemMin, itemMax, IM_COL32(27, 58, 75, 255), 4.0f, 0, 1.5f);
+            ImGui::PopStyleColor(3);
+            if (chosen) {
+                int part = 0;
+                int k = 0;
+                for (const char* p = mac; *p && part < 6; ++p) {
+                    if (*p == ':') continue;
+                    parts[part][k++] = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
+                    if (k == 2) {
+                        parts[part][2] = '\0';
+                        ++part;
+                        k = 0;
+                    }
+                }
+                macSuggest = false;
+            }
+            ImGui::PopID();
+            ++shown;
+        }
+        if (shown == 0) ImGui::TextDisabled("No matching address");
+    }
+    if (macSuggest && !macActive && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered()) {
+        macSuggest = false;
+    }
+
+    ImGui::Spacing();
+    {
+        const float buttonWidth = 50.0f * dpi;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Port");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth - ImGui::GetStyle().ItemSpacing.x);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.11f, 0.22f, 0.29f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.96f, 0.97f, 0.98f, 1.0f));
+        ImGui::Combo("##Port_Combo", &portIdx, ProPortVectorGetter, &ui.availablePorts, static_cast<int>(ui.availablePorts.size()));
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh##Refresh", ImVec2(buttonWidth, 0))) ui.UpdateAvailablePorts();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rescan system serial channels");
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+    ImGui::PopID();
 }
 
 void DrawLessonNav(int& step, float dpi) {
@@ -3833,188 +4102,218 @@ void UIManager::RenderUI() {
         if (ImGui::BeginTabBar("BoardTabs")) {
             static bool selectChecklist = true;
             static bool openImpedanceTab = false;
+            static bool openMacPortPopup = false;
             const ImGuiTabItemFlags checklistFlags = selectChecklist ? ImGuiTabItemFlags_SetSelected : 0;
             const ImGuiTabItemFlags impedanceFlags = openImpedanceTab ? ImGuiTabItemFlags_SetSelected : 0;
             if (selectChecklist) selectChecklist = false;
             if (openImpedanceTab) openImpedanceTab = false;
             if (ImGui::BeginTabItem("Checklist", nullptr, checklistFlags)) {
                 ImGui::BeginChild("ChecklistSteps", ImVec2(0, 0));
-                ImGui::Spacing();
+                static int checklistStep = 0;
+                static bool stepPassed[5] = {};
+                static bool impedanceOk = false;
 
-                const float stepGap = ImGui::GetStyle().ItemSpacing.x;
-                const float stepColW = std::max(1.0f, (ImGui::GetContentRegionAvail().x - stepGap) / 2.0f);
-
-                BeginChecklistStep("dongle", 1, "Plug the dongle into your PC port.", m_dpiScale, GameFont, stepColW);
-                {
-                    const ImVec2 picture = ChecklistPictureSize(m_dpiScale, donglePhotoW, donglePhotoH);
-                    ImGui::Dummy(picture);
-                    const ImVec2 a = ImGui::GetItemRectMin();
-                    const ImVec2 b = ImGui::GetItemRectMax();
-                    ImDrawList* draw = ImGui::GetWindowDrawList();
-                    DrawChecklistCard(draw, a, b, false, m_dpiScale);
-                    DrawChecklistPhoto(draw, a, b, donglePhotoTex, donglePhotoW, donglePhotoH, m_dpiScale);
+                bool macReady = true;
+                for (int i = 0; i < 6; ++i) {
+                    if (strlen(macParts[i]) != 2) macReady = false;
                 }
-                EndChecklistStep(true);
-
-                BeginChecklistStep("switch", 2, "Turn the board switch on.", m_dpiScale, GameFont, stepColW);
-                {
-                    const ImVec2 picture = ChecklistPictureSize(m_dpiScale, bleSwitchW, bleSwitchH);
-                    ImGui::Dummy(picture);
-                    const ImVec2 a = ImGui::GetItemRectMin();
-                    const ImVec2 b = ImGui::GetItemRectMax();
-                    ImDrawList* draw = ImGui::GetWindowDrawList();
-                    DrawChecklistCard(draw, a, b, false, m_dpiScale);
-                    DrawChecklistPhoto(draw, a, b, bleSwitchTex, bleSwitchW, bleSwitchH, m_dpiScale);
-                }
-                EndChecklistStep(false);
-
-                BeginChecklistStep("mac", 3, "Type the MAC address printed on the board, then choose the dongle.", m_dpiScale, GameFont, 0.0f);
-                if (macHelpTextureID != 0) {
-                    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-                    const float imageW = std::min(220.0f * m_dpiScale, std::max(120.0f * m_dpiScale, avail - 360.0f * m_dpiScale));
-                    ImGui::Image((void*)(intptr_t)macHelpTextureID, ImVec2(imageW, imageW * (241.0f / 250.0f)));
-                    ImGui::SameLine();
-                }
-
-                ImGui::BeginGroup();
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("MAC");
-                ImGui::SameLine();
-
-                {
-                    const float buttonWidth = 50.0f * m_dpiScale;
-                    const float spaceBetween = ImGui::GetStyle().ItemSpacing.x;
-                    const float rightEdgeX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-                    const float buttonStartX = rightEdgeX - buttonWidth;
-                    const float currentX = ImGui::GetCursorPosX();
-                    const float availableForInputsAndColons = buttonStartX - spaceBetween - currentX;
-                    const float colonWidth = ImGui::CalcTextSize(":").x * m_dpiScale;
-                    const float totalColonsWidth = 5.0f * colonWidth;
-                    const float singleInputWidth = std::max(18.0f, (availableForInputsAndColons - totalColonsWidth) / 6.0f);
-
-                    static int nextFocusTarget = -1;
-                    for (int i = 0; i < 6; ++i) {
-                        if (i > 0) {
-                            ImGui::SameLine(0, 1.0f);
-                            ImGui::Text(":");
-                            ImGui::SameLine(0, 1.0f);
-                        }
-
-                        ImGui::SetNextItemWidth(singleInputWidth);
-                        ImGui::PushID(i);
-
-                        if (nextFocusTarget == i) {
-                            ImGui::SetKeyboardFocusHere(0);
-                            nextFocusTarget = -1;
-                        }
-
-                        const bool edited = ImGui::InputText("##mac", macParts[i], 3, ImGuiInputTextFlags_CharsHexadecimal);
-                        if (edited && strlen(macParts[i]) == 2 && i < 5) nextFocusTarget = i + 1;
-
-                        if (ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && i > 0) {
-                            if (strlen(macParts[i]) == 0 && !edited) nextFocusTarget = i - 1;
-                        }
-
-                        ImGui::PopID();
-                    }
-
-                    ImGui::SameLine();
-                    ImGui::SetCursorPosX(buttonStartX);
-                    if (ImGui::Button("Clear", ImVec2(buttonWidth, 0))) {
-                        for (int i = 0; i < 6; ++i) macParts[i][0] = '\0';
-                        nextFocusTarget = 0;
-                    }
-                }
-
-                ImGui::Spacing();
-                {
-                    const float buttonWidth = 50.0f * m_dpiScale;
-                    ImGui::AlignTextToFramePadding();
-                    ImGui::TextUnformatted("Port");
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth - ImGui::GetStyle().ItemSpacing.x);
-                    ImGui::Combo("##Port_Combo", &selectedPortIdx, ProPortVectorGetter, &availablePorts, static_cast<int>(availablePorts.size()));
-                    ImGui::SameLine();
-                    if (ImGui::Button("Refresh##Refresh", ImVec2(buttonWidth, 0))) UpdateAvailablePorts();
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rescan system serial channels");
-                }
-                ImGui::EndGroup();
-
-                snprintf(macAddress, sizeof(macAddress), "%s:%s:%s:%s:%s:%s",
-                    macParts[0], macParts[1], macParts[2], macParts[3], macParts[4], macParts[5]);
-                EndChecklistStep(false);
-
-                BeginChecklistStep("impedance", 4, nullptr, m_dpiScale, GameFont, 0.0f);
-                DrawWrappedMarkedText(
-                    "Open Impedance Check. Adjust each electrode until ",
-                    "Impedance <= 150 k\xCE\xA9",
-                    GameFont);
-                ImGui::Spacing();
-                if (impedanceGuideTex != 0 && impedanceGuideW > 0 && impedanceGuideH > 0) {
-                    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-                    const float imageW = std::min(avail, 420.0f * m_dpiScale);
-                    const float imageH = imageW * (static_cast<float>(impedanceGuideH) / static_cast<float>(impedanceGuideW));
-                    ImGui::Image((void*)(intptr_t)impedanceGuideTex, ImVec2(imageW, imageH));
-                    ImGui::Spacing();
-                }
-                if (ImGui::Button("Open Impedance Check", ImVec2(220.0f * m_dpiScale, 40.0f * m_dpiScale))) {
-                    openImpedanceTab = true;
-                }
+                const bool portReady = !availablePorts.empty()
+                    && selectedPortIdx >= 0
+                    && selectedPortIdx < static_cast<int>(availablePorts.size())
+                    && availablePorts[static_cast<size_t>(selectedPortIdx)] != "No Dongle Found";
                 if (isCheckingImpedance) {
-                    const char* chanNames[5] = { "Channel 1", "Channel 2", "Channel 3", "Channel 4", "REF" };
                     bool allUnder = true;
-                    ImGui::Spacing();
                     for (int i = 0; i < 5; ++i) {
-                        if (i > 0) ImGui::SameLine();
-                        const bool under = currentImpedances[i] < 150.0f;
-                        if (!under) allUnder = false;
-                        ImGui::TextColored(under
-                            ? ImVec4(0.19f, 0.44f, 0.35f, 1.0f)
-                            : ImVec4(0.88f, 0.22f, 0.18f, 1.0f),
-                            "%s: %.1f k\xCE\xA9", chanNames[i], currentImpedances[i]);
+                        if (!(currentImpedances[i] < 150.0f)) allUnder = false;
                     }
+                    if (allUnder) impedanceOk = true;
+                }
+                const bool stepDone[5] = {
+                    stepPassed[0],
+                    stepPassed[1],
+                    stepPassed[2] || (macReady && portReady),
+                    stepPassed[3] || impedanceOk,
+                    stepPassed[4] || isConnected
+                };
+                if (checklistStep < 0) checklistStep = 0;
+                if (checklistStep > 4) checklistStep = 4;
+                DrawChecklistStepper(checklistStep, stepDone, m_dpiScale);
+
+                const float nextH = 40.0f * m_dpiScale;
+                const float footer = (checklistStep < 4)
+                    ? nextH + ImGui::GetStyle().ItemSpacing.y
+                    : 0.0f;
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * m_dpiScale);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * m_dpiScale, 14.0f * m_dpiScale));
+                ImGui::BeginChild("##checklistCard", ImVec2(0.0f, -footer), ImGuiChildFlags_Borders);
+
+                if (checklistStep == 0 || checklistStep == 1) {
+                    DrawCenteredText(checklistStep == 0
+                        ? "Plug the dongle into your PC port."
+                        : "Turn the board switch on.");
                     ImGui::Spacing();
-                    if (allUnder) {
-                        ImGui::TextColored(ImVec4(0.19f, 0.44f, 0.35f, 1.0f), "Every channel is under 150 k\xCE\xA9.");
+                    const unsigned photo = checklistStep == 0 ? donglePhotoTex : bleSwitchTex;
+                    const int photoW = checklistStep == 0 ? donglePhotoW : bleSwitchW;
+                    const int photoH = checklistStep == 0 ? donglePhotoH : bleSwitchH;
+                    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+                    const float boxW = std::min(avail, 520.0f * m_dpiScale);
+                    const float spare = avail - boxW;
+                    if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                    ImGui::BeginChild(checklistStep == 0 ? "##donglePic" : "##switchPic",
+                        ImVec2(boxW, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize);
+                    const ImVec2 picture = ChecklistPictureSize(m_dpiScale, photoW, photoH);
+                    ImGui::Dummy(picture);
+                    const ImVec2 a = ImGui::GetItemRectMin();
+                    const ImVec2 b = ImGui::GetItemRectMax();
+                    ImDrawList* draw = ImGui::GetWindowDrawList();
+                    DrawChecklistCard(draw, a, b, false, m_dpiScale);
+                    DrawChecklistPhoto(draw, a, b, photo, photoW, photoH, m_dpiScale);
+                    ImGui::EndChild();
+                }
+                else if (checklistStep == 2) {
+                    DrawCenteredText("Type the MAC address printed on the board, then choose the dongle.");
+                    ImGui::Spacing();
+                    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+                    float imageW = 220.0f * m_dpiScale;
+                    if (imageW * 2.0f > avail) imageW = avail * 0.5f;
+                    const float imageH = imageW * (241.0f / 250.0f);
+                    const float imageSpare = (avail - imageW) * 0.5f;
+                    if (imageSpare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + imageSpare);
+                    if (macHelpTextureID != 0) {
+                        ImGui::Image((void*)(intptr_t)macHelpTextureID, ImVec2(imageW, imageH));
                     }
                     else {
-                        ImGui::TextWrapped("Keep adjusting until every channel is under 150 k\xCE\xA9.");
+                        ImGui::Dummy(ImVec2(imageW, imageH));
                     }
+                    ImGui::Spacing();
+                    DrawMacPortFields(*this, m_dpiScale, "step", macParts, selectedPortIdx, imageW * 2.0f);
+                    snprintf(macAddress, sizeof(macAddress), "%s:%s:%s:%s:%s:%s",
+                        macParts[0], macParts[1], macParts[2], macParts[3], macParts[4], macParts[5]);
                 }
-                EndChecklistStep(false);
-
-                BeginChecklistStep("connect", 5, "Connect to the board.", m_dpiScale, GameFont, 0.0f);
-                if (isConnected) {
-                    if (ImGui::Button("Disconnect", ImVec2(-1, 48.0f * m_dpiScale))) reqDisconnect = true;
+                else if (checklistStep == 3) {
+                    DrawWrappedMarkedText(
+                        "Open Impedance Check. Adjust each electrode until ",
+                        "Impedance <= 150 k\xCE\xA9",
+                        GameFont);
+                    ImGui::Spacing();
+                    if (impedanceGuideTex != 0 && impedanceGuideW > 0 && impedanceGuideH > 0) {
+                        const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+                        const float imageW = std::min(avail, 420.0f * m_dpiScale);
+                        const float imageH = imageW * (static_cast<float>(impedanceGuideH) / static_cast<float>(impedanceGuideW));
+                        const float imageSpare = (avail - imageW) * 0.5f;
+                        if (imageSpare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + imageSpare);
+                        ImGui::Image((void*)(intptr_t)impedanceGuideTex, ImVec2(imageW, imageH));
+                        ImGui::Spacing();
+                    }
+                    {
+                        const ImVec2 openSize(220.0f * m_dpiScale, 40.0f * m_dpiScale);
+                        const float spare = ImGui::GetContentRegionAvail().x - openSize.x;
+                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                        if (ImGui::Button("Open Impedance Check", openSize)) {
+                            openImpedanceTab = true;
+                        }
+                    }
+                    if (isCheckingImpedance) {
+                        const char* chanNames[5] = { "Channel 1", "Channel 2", "Channel 3", "Channel 4", "REF" };
+                        bool allUnder = true;
+                        ImGui::Spacing();
+                        for (int i = 0; i < 5; ++i) {
+                            const bool under = currentImpedances[i] < 150.0f;
+                            if (!under) allUnder = false;
+                            char line[64];
+                            snprintf(line, sizeof(line), "%s: %.1f k\xCE\xA9", chanNames[i], currentImpedances[i]);
+                            const float width = ImGui::CalcTextSize(line).x;
+                            const float avail = ImGui::GetContentRegionAvail().x;
+                            const float shift = (avail - width) * 0.5f;
+                            if (shift > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + shift);
+                            ImGui::TextColored(under
+                                ? ImVec4(0.19f, 0.44f, 0.35f, 1.0f)
+                                : ImVec4(0.88f, 0.22f, 0.18f, 1.0f),
+                                "%s", line);
+                        }
+                        ImGui::Spacing();
+                        ImGui::PushStyleColor(ImGuiCol_Text, allUnder
+                            ? ImVec4(0.19f, 0.44f, 0.35f, 1.0f)
+                            : ImVec4(0.25f, 0.30f, 0.34f, 1.0f));
+                        DrawCenteredText(allUnder
+                            ? "Every channel is under 150 k\xCE\xA9."
+                            : "Keep adjusting until every channel is under 150 k\xCE\xA9.");
+                        ImGui::PopStyleColor();
+                    }
                 }
                 else {
-                    ImGui::BeginDisabled(isCheckingImpedance);
-                    if (ImGui::Button("Find the board", ImVec2(-1, 48.0f * m_dpiScale))) reqConnect = true;
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && isCheckingImpedance) {
-                        ImGui::SetTooltip("Stop checking impedance first");
-                    }
-                    ImGui::EndDisabled();
+                    DrawCenteredText("Connect to the board.");
                     ImGui::Spacing();
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.40f, 0.44f, 1.0f));
-                    ImGui::TextWrapped("If finding the board fails, unplug the dongle and plug it in again.");
-                    ImGui::PopStyleColor();
+                    {
+                        const ImVec2 macSize = ImGui::CalcTextSize("MAC / Port");
+                        const ImVec2 macBtn(macSize.x + ImGui::GetStyle().FramePadding.x * 2.0f, 0.0f);
+                        const float spare = ImGui::GetContentRegionAvail().x - macBtn.x;
+                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                        if (ImGui::SmallButton("MAC / Port")) openMacPortPopup = true;
+                    }
+                    ImGui::Spacing();
+                    if (isConnected) {
+                        const ImVec2 btn(220.0f * m_dpiScale, 48.0f * m_dpiScale);
+                        const float spare = ImGui::GetContentRegionAvail().x - btn.x;
+                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                        if (ImGui::Button("Disconnect", btn)) reqDisconnect = true;
+                    }
+                    else {
+                        ImGui::BeginDisabled(isCheckingImpedance);
+                        const ImVec2 btn(220.0f * m_dpiScale, 48.0f * m_dpiScale);
+                        const float spare = ImGui::GetContentRegionAvail().x - btn.x;
+                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                        if (ImGui::Button("Find the board", btn)) reqConnect = true;
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && isCheckingImpedance) {
+                            ImGui::SetTooltip("Stop checking impedance first");
+                        }
+                        ImGui::EndDisabled();
+                        ImGui::Spacing();
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.40f, 0.44f, 1.0f));
+                        DrawCenteredText("If finding the board fails, unplug the dongle and plug it in again.");
+                        ImGui::PopStyleColor();
+                    }
                 }
-                EndChecklistStep(false);
 
+                ImGui::EndChild();
+                ImGui::PopStyleVar(3);
+                ImGui::PopStyleColor();
+
+                if (checklistStep < 4) {
+                    const ImVec2 nextSize(120.0f * m_dpiScale, nextH);
+                    const float spare = ImGui::GetContentRegionAvail().x - nextSize.x;
+                    if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare);
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.14f, 0.16f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.23f, 0.26f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.08f, 0.09f, 0.10f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 16.0f * m_dpiScale);
+                    if (ImGui::Button("Next", nextSize)) {
+                        stepPassed[checklistStep] = true;
+                        ++checklistStep;
+                    }
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(4);
+                }
                 ImGui::EndChild();
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Impedance Check", nullptr, impedanceFlags)) {
             ImGui::Spacing();
-
+            const float macBtnW = 110.0f * m_dpiScale;
+            const float checkH = 40.0f;
+            if (ImGui::Button("MAC / Port##imp", ImVec2(macBtnW, checkH))) openMacPortPopup = true;
+            ImGui::SameLine();
             if (isCheckingImpedance) {
-                if (ImGui::Button("Stop Checking", ImVec2(-1, 40))) {
+                if (ImGui::Button("Stop Checking", ImVec2(-1, checkH))) {
                     reqStopImpedanceCheck = true;
                 }
             }
             else {
                 ImGui::BeginDisabled(isConnected);
-                if (ImGui::Button("Check Impedance", ImVec2(-1, 40))) {
+                if (ImGui::Button("Check Impedance", ImVec2(-1, checkH))) {
                     reqImpedanceCheck = true;
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && isConnected) ImGui::SetTooltip("Disconnect the board first");
@@ -4291,6 +4590,34 @@ void UIManager::RenderUI() {
             ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
+            static char macDraft[6][3] = {};
+            static int portDraft = 0;
+            if (openMacPortPopup) {
+                for (int i = 0; i < 6; ++i) {
+                    memcpy(macDraft[i], macParts[i], 3);
+                }
+                portDraft = selectedPortIdx;
+                ImGui::OpenPopup("##BoardMacPort");
+                ImGui::SetNextWindowFocus();
+                openMacPortPopup = false;
+            }
+            ImGui::SetNextWindowSize(ImVec2(560.0f * m_dpiScale, 0.0f), ImGuiCond_Appearing);
+            if (ImGui::BeginPopupModal("##BoardMacPort", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                DrawMacPortFields(*this, m_dpiScale, "popup", macDraft, portDraft, 0.0f);
+                ImGui::Spacing();
+                if (ImGui::Button("Done", ImVec2(120.0f * m_dpiScale, 0.0f))) {
+                    for (int i = 0; i < 6; ++i) memcpy(macParts[i], macDraft[i], 3);
+                    selectedPortIdx = portDraft;
+                    snprintf(macAddress, sizeof(macAddress), "%s:%s:%s:%s:%s:%s",
+                        macParts[0], macParts[1], macParts[2], macParts[3], macParts[4], macParts[5]);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel", ImVec2(120.0f * m_dpiScale, 0.0f))) {
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
         }
         ImGui::EndChild();
     }
