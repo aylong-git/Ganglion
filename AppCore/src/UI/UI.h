@@ -40,6 +40,10 @@ public:
     unsigned int impedanceGuideTex = 0;
     int impedanceGuideW = 0;
     int impedanceGuideH = 0;
+    unsigned int waveChannelTex[4] = {};
+    int waveChannelW[4] = {};
+    int waveChannelH[4] = {};
+    unsigned int menuIconTex = 0;
 
     unsigned int qrCodeTextureID = 0;
     unsigned int qrCodeInvTextureID = 0;
@@ -73,6 +77,7 @@ public:
     SSVEPDetectSnapshot SSVEPDetect;
     std::atomic<bool> signalTabActive{ false };
     std::atomic<bool> ssvepFlickerPaused{ false };
+    bool ssvepDetectionEnabled = true;
     std::atomic<int> monitorRefreshHz{ 60 };
     std::uint64_t SSVEPFrame = 0;
 
@@ -109,13 +114,22 @@ public:
     bool SSVEPPreviewEnabled = false;
     bool SSVEPCalibTestOpen = false;
     bool SSVEPTestMode = false;
-    // 0 Waves, 1 Lights, 2 Score.
+    // 0 Flickering Boards, 1 EEG Signals, 2 SSVEP Detection.
     int lessonStep = 0;
     // 0 Board, 1 SSVEP, 2 Game.
     int sideTab = 0;
+    // 0 Checklist, 1 Impedance Check.
+    int boardTab = 0;
+    bool selectBoardTab = true;
+    int checklistStep = 0;
+    // 0 TypeRacer, 1 Racecar.
+    int gameTab = 0;
+    bool selectGameTab = false;
     bool boardSwitchReady = false;
     int wavesView = 0;
     int lightsView = 0;
+    float navMenuX = 0.0f;
+    float navMenuY = 0.0f;
     int SSVEPTestSeq[12] = {};
     int SSVEPTestSeqLen = 0;
     int SSVEPTestIndex = 0;
@@ -142,6 +156,7 @@ private:
     void RenderUI();
     void DrawSignalEEGPanel();
     void DrawSignalSpectrumPanel();
+    void DrawNavMenu();
     void DrawRecordConfigPopup();
     void DrawCalibrationSavePopup();
     void FillDefaultRecordName();

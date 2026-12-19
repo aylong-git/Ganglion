@@ -52,6 +52,7 @@ public:
     void SetMonitorRefreshHz(int hz);
     void SetTargetFrequencies(const float hz[4]);
     void SetSSVEPWindow(float windowSeconds);
+    void SetSSVEPDetectionEnabled(bool enabled);
     bool FlickerPaused() const { return flickerPaused.load(); }
     SSVEPDetectSnapshot GetSSVEPSnapshot();
 
@@ -103,6 +104,7 @@ private:
     std::uint64_t sampleIndex = 0;
     std::uint64_t lastDetectSample = 0;
     std::atomic<bool> flickerPaused{ false };
+    bool ssvepDetectionEnabled = true;
     bool lastDetectEnabled[4] = { false, false, false, false };
     int monitorRefreshHz = 60;
     SSVEPDetector ssvepDetector;

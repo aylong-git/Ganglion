@@ -7,10 +7,10 @@
 #endif
 
 inline constexpr float kSSVEPTargetHz[4] = {
+    9.0f,
     11.0f,
     13.0f,
-    15.0f,
-    17.0f
+    15.0f
 };
 
 inline constexpr int kSSVEPFlickerBoardCount = 4;

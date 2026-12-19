@@ -52,6 +52,18 @@ int main() {
                 uiManager.reqConnect = false;
                 uiManager.reqImpedanceCheck = false;
 
+                if (wantConnect && (uiManager.isCheckingImpedance || ganglionBoard.IsImpedanceMode())) {
+                    ganglionBoard.StopImpedanceMode();
+                    uiManager.isCheckingImpedance = false;
+                }
+
+                if (!wantConnect && (uiManager.isConnected || ganglionBoard.IsConnected())) {
+                    eegRecorder.Stop();
+                    uiManager.isRecording.store(false);
+                    ganglionBoard.Disconnect();
+                    uiManager.isConnected = false;
+                }
+
                 const std::string previousPort = (uiManager.selectedPortIdx >= 0
                     && uiManager.selectedPortIdx < static_cast<int>(uiManager.availablePorts.size()))
                     ? uiManager.availablePorts[uiManager.selectedPortIdx] : "";
@@ -95,6 +107,7 @@ int main() {
                         uiManager.isConnected = true;
                     }
                     else {
+                        uiManager.isConnected = false;
                         uiManager.isCheckingImpedance = true;
                     }
                 }
@@ -140,6 +153,7 @@ int main() {
                 
                 // 1. Sync the Window Duration from the UI Slider
                 ganglionBoard.SetSSVEPWindow(uiManager.SSVEPWindowDuration);
+                ganglionBoard.SetSSVEPDetectionEnabled(uiManager.ssvepDetectionEnabled);
 
                 // 2. Sync Target Frequencies (Accounting for Monitor Snapping & Contrast Mode)
                 float brainHz[4];

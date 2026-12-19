@@ -222,6 +222,17 @@ namespace {
     }
 }
 
+void GanglionHandler::SetSSVEPDetectionEnabled(bool enabled) {
+    if (ssvepDetectionEnabled == enabled) return;
+    ssvepDetectionEnabled = enabled;
+    flickerPaused.store(false);
+    ssvepDetector.Reset();
+    ssvepDetector.SetRefreshHz(monitorRefreshHz);
+    lastDetectSample = sampleIndex;
+    std::lock_guard<std::mutex> lock(dataMutex);
+    ssvepSnapshot = ssvepDetector.Snapshot();
+}
+
 void GanglionHandler::SetSSVEPWindow(float windowSeconds) {
     std::lock_guard<std::mutex> lock(dataMutex);
     currentWindowSec = windowSeconds;
@@ -675,6 +686,10 @@ SSVEPDetectSnapshot GanglionHandler::GetSSVEPSnapshot() {
 }
 
 void GanglionHandler::TrySSVEPDetect(const bool enabled[4]) {
+    if (!ssvepDetectionEnabled) {
+        flickerPaused.store(false);
+        return;
+    }
     const int fs = samplingRate > 0 ? samplingRate : 200;
     int windowN = static_cast<int>(std::lround(currentWindowSec * fs));
     if (windowN % 2) windowN--;
