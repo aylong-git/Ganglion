@@ -21,6 +21,8 @@ extern "C" {
 }
 #endif
 
+#include "InputManager.h"
+
 int main() {
     // Initialize our two main systems
     UIManager uiManager;
@@ -184,6 +186,31 @@ int main() {
 
                 ganglionBoard.ProcessData(activeChannels, updatePlot);
                 uiManager.ssvepFlickerPaused.store(ganglionBoard.FlickerPaused());
+
+                // One key tap per finished detection window. votedWinner is -1
+                // when the Hann SNR does not clear that board's calibration cutoff.
+                static std::uint32_t lastKeyEpoch = 0;
+                if (uiManager.ssvepDetectionEnabled) {
+                    const SSVEPDetectSnapshot detect = ganglionBoard.GetSSVEPSnapshot();
+                    if (detect.ready && detect.epoch != 0 && detect.epoch != lastKeyEpoch) {
+                        lastKeyEpoch = detect.epoch;
+                        const int board = detect.votedWinner;
+                        auto& input = InputManager::GetInstance();
+                        if (board >= 0 && board < InputManager::kBoardCount
+                            && uiManager.SSVEPBoardLayout.visible[board]
+                            && !input.IsBinding()) {
+                            const ImGuiKey key = input.GetKey(board);
+                            if (key != ImGuiKey_None) {
+                                OSInputSimulator::SendHardwareKey(key, true);
+                                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                                OSInputSimulator::SendHardwareKey(key, false);
+                            }
+                        }
+                    }
+                }
+                else {
+                    lastKeyEpoch = 0;
+                }
 
                 std::vector<double> bands = ganglionBoard.GetBandPowers();
                 for (int i = 0; i < 5; i++) {

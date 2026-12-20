@@ -37,6 +37,9 @@ public:
     unsigned int bleSwitchTex = 0;
     int bleSwitchW = 0;
     int bleSwitchH = 0;
+    unsigned int bleBlinkTex = 0;
+    int bleBlinkW = 0;
+    int bleBlinkH = 0;
     unsigned int impedanceGuideTex = 0;
     int impedanceGuideW = 0;
     int impedanceGuideH = 0;

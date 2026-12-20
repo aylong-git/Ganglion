@@ -38,6 +38,7 @@
 #include <chrono>
 #include <thread>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <fstream>
@@ -334,6 +335,7 @@ bool UIManager::Initialize() {
     macHelpTextureID = LoadComponentTexture(GetAssetPath("mac_help.jpeg").c_str());
     donglePhotoTex = LoadComponentTexture(GetAssetPath("dongle.jpg").c_str(), &donglePhotoW, &donglePhotoH);
     bleSwitchTex = LoadComponentTexture(GetAssetPath("BLE_switch.jpg").c_str(), &bleSwitchW, &bleSwitchH);
+    bleBlinkTex = LoadComponentTexture(GetAssetPath("BLEBlink.jpg").c_str(), &bleBlinkW, &bleBlinkH);
     impedanceGuideTex = LoadComponentTexture(
         GetAssetPath("impedance_guide.png").c_str(), &impedanceGuideW, &impedanceGuideH);
     menuIconTex = LoadComponentTexture(GetAssetPath("menu_icon.png").c_str());
@@ -2801,7 +2803,7 @@ void UIManager::DrawNavMenu() {
     const char* steps[5] = { "Dongle", "Switch", "Address", "Impedance", "Connection" };
     for (int i = 0; i < 5; ++i) {
         char label[40];
-        snprintf(label, sizeof(label), "%s##navStep%d", steps[i], i);
+        snprintf(label, sizeof(label), "%d. %s##navStep%d", i + 1, steps[i], i);
         const bool connection = i == 4;
         const ImVec4 bg = connection ? connectionBg : plain;
         const ImVec4 fg = connection ? white : ink;
@@ -2834,13 +2836,13 @@ void UIManager::DrawNavMenu() {
         closeMenu();
     }
     beginGroup("##navFlicker");
-    if (row("Boards", sideTab == 1 && lessonStep == 0 && lightsView == 0, plain, ink, false)) {
+    if (row("1. Boards", sideTab == 1 && lessonStep == 0 && lightsView == 0, plain, ink, false)) {
         sideTab = 1;
         lessonStep = 0;
         lightsView = 0;
         closeMenu();
     }
-    if (row("Calibrate", sideTab == 1 && lessonStep == 0 && lightsView == 1, plain, ink, false)) {
+    if (row("2. Calibrate", sideTab == 1 && lessonStep == 0 && lightsView == 1, plain, ink, false)) {
         sideTab = 1;
         lessonStep = 0;
         lightsView = 1;
@@ -2853,13 +2855,13 @@ void UIManager::DrawNavMenu() {
         closeMenu();
     }
     beginGroup("##navEeg");
-    if (row("Lines", sideTab == 1 && lessonStep == 1 && wavesView == 0, plain, ink, false)) {
+    if (row("1. Lines", sideTab == 1 && lessonStep == 1 && wavesView == 0, plain, ink, false)) {
         sideTab = 1;
         lessonStep = 1;
         wavesView = 0;
         closeMenu();
     }
-    if (row("Bands", sideTab == 1 && lessonStep == 1 && wavesView == 1, plain, ink, false)) {
+    if (row("2. Bands", sideTab == 1 && lessonStep == 1 && wavesView == 1, plain, ink, false)) {
         sideTab = 1;
         lessonStep = 1;
         wavesView = 1;
@@ -2879,13 +2881,13 @@ void UIManager::DrawNavMenu() {
         closeMenu();
     }
     beginGroup("##navGame");
-    if (row("TypeRacer", sideTab == 2 && gameTab == 0, gameBg, white, true)) {
+    if (row("1. TypeRacer", sideTab == 2 && gameTab == 0, gameBg, white, true)) {
         sideTab = 2;
         gameTab = 0;
         selectGameTab = true;
         closeMenu();
     }
-    if (row("Racecar", sideTab == 2 && gameTab == 1, plain, ink, false)) {
+    if (row("2. Racecar", sideTab == 2 && gameTab == 1, plain, ink, false)) {
         sideTab = 2;
         gameTab = 1;
         selectGameTab = true;
@@ -3161,6 +3163,21 @@ void DrawChecklistPhoto(ImDrawList* draw, ImVec2 a, ImVec2 b, unsigned tex, int 
     draw->AddImage((ImTextureID)(intptr_t)tex, origin, ImVec2(origin.x + w, origin.y + h));
 }
 
+void DrawChecklistArrow(ImDrawList* draw, ImVec2 a, ImVec2 b, float dpi) {
+    const float cy = (a.y + b.y) * 0.5f;
+    const float pad = 4.0f * dpi;
+    const float head = 11.0f * dpi;
+    const float x0 = a.x + pad;
+    const float x1 = b.x - pad;
+    const ImU32 ink = IM_COL32(31, 111, 139, 255);
+    draw->AddLine(ImVec2(x0, cy), ImVec2(x1 - head * 0.35f, cy), ink, 3.0f * dpi);
+    draw->AddTriangleFilled(
+        ImVec2(x1, cy),
+        ImVec2(x1 - head, cy - head * 0.62f),
+        ImVec2(x1 - head, cy + head * 0.62f),
+        ink);
+}
+
 void DrawCenteredText(const char* text) {
     if (text == nullptr || text[0] == '\0') return;
     const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -3403,7 +3420,10 @@ void DrawMacPortFields(UIManager& ui, float dpi, const char* scope, char parts[6
         ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize);
 
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("MAC");
+    const bool popupLabels = scope != nullptr && std::strcmp(scope, "popup") == 0;
+    if (popupLabels && ui.GameFont) ImGui::PushFont(ui.GameFont, ImGui::GetFontSize());
+    ImGui::TextUnformatted(popupLabels ? "MAC:" : "MAC");
+    if (popupLabels && ui.GameFont) ImGui::PopFont();
     ImGui::SameLine();
 
     bool macActive = false;
@@ -3502,7 +3522,9 @@ void DrawMacPortFields(UIManager& ui, float dpi, const char* scope, char parts[6
     {
         const float buttonWidth = 50.0f * dpi;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Port");
+        if (popupLabels && ui.GameFont) ImGui::PushFont(ui.GameFont, ImGui::GetFontSize());
+        ImGui::TextUnformatted(popupLabels ? "Port:" : "Port");
+        if (popupLabels && ui.GameFont) ImGui::PopFont();
         ImGui::SameLine();
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonWidth - ImGui::GetStyle().ItemSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
@@ -3524,7 +3546,8 @@ void DrawMacPortFields(UIManager& ui, float dpi, const char* scope, char parts[6
 void DrawLessonNav(int& step, float dpi) {
     const char* names[3] = { "Flickering Boards", "EEG Signals", "SSVEP Detection" };
     const int count = 3;
-    const float barH = 56.0f * dpi;
+    ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.4f);
+    const float barH = std::max(56.0f * dpi, ImGui::GetTextLineHeight() + 18.0f * dpi);
     const float gap = 8.0f * dpi;
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -3559,6 +3582,7 @@ void DrawLessonNav(int& step, float dpi) {
 
     ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + barH + ImGui::GetStyle().ItemSpacing.y));
     ImGui::Dummy(ImVec2(width, 0.0f));
+    ImGui::PopFont();
 }
 
 bool DrawLessonChoice(const char* id, const char* label, bool on, float dpi) {
@@ -4292,13 +4316,40 @@ void UIManager::RenderUI() {
     if (titleFont) ImGui::PushFont(titleFont);
     ImGui::Text("Ganglion SSVEP");
     if (titleFont) ImGui::PopFont();
+    ImGui::SameLine(0.0f, 10.0f * m_dpiScale);
+    {
+        const float radius = 7.0f * m_dpiScale;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddCircleFilled(
+            ImVec2(origin.x + radius, origin.y + titleH * 0.5f),
+            radius,
+            isConnected ? IM_COL32(46, 160, 67, 255) : IM_COL32(160, 166, 172, 255));
+        ImGui::Dummy(ImVec2(radius * 2.0f, titleH));
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(isConnected ? "Connected" : "Disconnected");
+        }
+    }
     const float headerBtnW = 150.0f * m_dpiScale;
     const char* detectLabel = "SSVEP detection";
+    const char* hudLabel = "HUD Mode";
     const float detectW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
         + ImGui::CalcTextSize(detectLabel).x;
+    const float hudW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x
+        + ImGui::CalcTextSize(hudLabel).x;
     const float detectGap = 10.0f * m_dpiScale;
     ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - headerBtnW - detectGap - detectW);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x
+        - headerBtnW - detectGap - detectW - detectGap - hudW);
+    ImGui::SetCursorPosY(headerTop + std::max(0.0f, (titleH - ImGui::GetFrameHeight()) * 0.5f));
+    bool hudOn = hudOverlay.IsActive();
+    if (ImGui::Checkbox(hudLabel, &hudOn)) {
+        if (hudOn) hudOverlay.Enter(window, SSVEPBoardLayout);
+        else hudOverlay.Leave();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Show the flickering boards over the desktop. Same as HUD Mode in SSVEP, Boards.");
+    }
+    ImGui::SameLine(0.0f, detectGap);
     ImGui::SetCursorPosY(headerTop + std::max(0.0f, (titleH - ImGui::GetFrameHeight()) * 0.5f));
     ImGui::Checkbox(detectLabel, &ssvepDetectionEnabled);
     if (ImGui::IsItemHovered()) {
@@ -4402,28 +4453,72 @@ void UIManager::RenderUI() {
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * m_dpiScale, 14.0f * m_dpiScale));
                 ImGui::BeginChild("##checklistCard", ImVec2(0.0f, -footer), ImGuiChildFlags_Borders);
 
-                if (checklistStep == 0 || checklistStep == 1) {
-                    DrawCenteredText(checklistStep == 0
-                        ? "Plug the dongle into your PC port."
-                        : "Turn the board switch on.");
+                if (checklistStep == 0) {
+                    DrawCenteredText("Plug the dongle into your PC port.");
                     ImGui::Spacing();
-                    const unsigned photo = checklistStep == 0 ? donglePhotoTex : bleSwitchTex;
-                    const int photoW = checklistStep == 0 ? donglePhotoW : bleSwitchW;
-                    const int photoH = checklistStep == 0 ? donglePhotoH : bleSwitchH;
                     const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
                     const float boxW = std::min(avail, 520.0f * m_dpiScale);
                     const float spare = avail - boxW;
                     if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
-                    ImGui::BeginChild(checklistStep == 0 ? "##donglePic" : "##switchPic",
+                    ImGui::BeginChild("##donglePic",
                         ImVec2(boxW, 0.0f), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize);
-                    const ImVec2 picture = ChecklistPictureSize(m_dpiScale, photoW, photoH);
+                    const ImVec2 picture = ChecklistPictureSize(m_dpiScale, donglePhotoW, donglePhotoH);
                     ImGui::Dummy(picture);
                     const ImVec2 a = ImGui::GetItemRectMin();
                     const ImVec2 b = ImGui::GetItemRectMax();
                     ImDrawList* draw = ImGui::GetWindowDrawList();
                     DrawChecklistCard(draw, a, b, false, m_dpiScale);
-                    DrawChecklistPhoto(draw, a, b, photo, photoW, photoH, m_dpiScale);
+                    DrawChecklistPhoto(draw, a, b, donglePhotoTex, donglePhotoW, donglePhotoH, m_dpiScale);
                     ImGui::EndChild();
+                }
+                else if (checklistStep == 1) {
+                    DrawCenteredText("Turn the board switch on.");
+                    ImGui::Spacing();
+                    const float dpi = m_dpiScale;
+                    const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+                    const float arrowCol = 52.0f * dpi;
+                    const float gap = 8.0f * dpi;
+                    const float rowW = std::min(avail, 760.0f * dpi);
+                    const float cardW = std::max(72.0f * dpi, (rowW - arrowCol - gap * 2.0f) * 0.5f);
+                    auto pictureHeight = [&](int srcW, int srcH) {
+                        float h = 180.0f * dpi;
+                        if (srcW > 0 && srcH > 0) {
+                            h = cardW * (static_cast<float>(srcH) / static_cast<float>(srcW));
+                            h = std::clamp(h, 140.0f * dpi, 280.0f * dpi);
+                        }
+                        return h;
+                    };
+                    const float picH = std::max(
+                        pictureHeight(bleSwitchW, bleSwitchH),
+                        pictureHeight(bleBlinkW, bleBlinkH));
+                    const float used = cardW * 2.0f + arrowCol + gap * 2.0f;
+                    const float spare = avail - used;
+                    if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+                    auto drawPhotoCard = [&](const char* id, unsigned tex, int srcW, int srcH) {
+                        ImGui::BeginChild(id, ImVec2(cardW, picH), ImGuiChildFlags_None);
+                        const ImVec2 a = ImGui::GetWindowPos();
+                        const ImVec2 b(a.x + cardW, a.y + picH);
+                        ImDrawList* draw = ImGui::GetWindowDrawList();
+                        DrawChecklistCard(draw, a, b, false, dpi);
+                        DrawChecklistPhoto(draw, a, b, tex, srcW, srcH, dpi);
+                        ImGui::Dummy(ImVec2(cardW, picH));
+                        ImGui::EndChild();
+                    };
+
+                    drawPhotoCard("##switchPic", bleSwitchTex, bleSwitchW, bleSwitchH);
+                    ImGui::SameLine(0.0f, gap);
+                    ImGui::BeginChild("##switchArrow", ImVec2(arrowCol, picH), ImGuiChildFlags_None);
+                    {
+                        const ImVec2 a = ImGui::GetWindowPos();
+                        DrawChecklistArrow(ImGui::GetWindowDrawList(), a, ImVec2(a.x + arrowCol, a.y + picH), dpi);
+                        ImGui::Dummy(ImVec2(arrowCol, picH));
+                    }
+                    ImGui::EndChild();
+                    ImGui::SameLine(0.0f, gap);
+                    drawPhotoCard("##blinkPic", bleBlinkTex, bleBlinkW, bleBlinkH);
+                    ImGui::PopStyleVar();
                 }
                 else if (checklistStep == 2) {
                     DrawCenteredText("Type the MAC address printed on the board, then choose the dongle.");
@@ -4446,10 +4541,57 @@ void UIManager::RenderUI() {
                         macParts[0], macParts[1], macParts[2], macParts[3], macParts[4], macParts[5]);
                 }
                 else if (checklistStep == 3) {
-                    DrawWrappedMarkedText(
-                        "Open Impedance Check. Adjust each electrode until ",
-                        "Impedance <= 150 k\xCE\xA9",
-                        GameFont);
+                    {
+                        const char* before = "Open ";
+                        const char* link = "Impedance Check";
+                        const char* after = ". Adjust each electrode until ";
+                        const char* marked = "Impedance <= 150 k\xCE\xA9";
+                        const float padX = 8.0f * m_dpiScale;
+                        const float padY = 3.0f * m_dpiScale;
+                        if (GameFont) ImGui::PushFont(GameFont, ImGui::GetFontSize());
+                        const float markW = ImGui::CalcTextSize(marked).x + padX * 2.0f;
+                        const float linkW = ImGui::CalcTextSize(link).x + padX * 2.0f;
+                        if (GameFont) ImGui::PopFont();
+                        const float total = ImGui::CalcTextSize(before).x + linkW
+                            + ImGui::CalcTextSize(after).x + markW;
+                        const float avail = ImGui::GetContentRegionAvail().x;
+                        if (total < avail) {
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - total) * 0.5f);
+                        }
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextUnformatted(before);
+                        ImGui::SameLine(0.0f, 0.0f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padX, padY));
+                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * m_dpiScale);
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.44f, 0.55f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.52f, 0.64f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.09f, 0.34f, 0.44f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                        if (GameFont) ImGui::PushFont(GameFont, ImGui::GetFontSize());
+                        if (ImGui::Button(link)) {
+                            sideTab = 0;
+                            boardTab = 1;
+                            selectBoardTab = true;
+                        }
+                        if (GameFont) ImGui::PopFont();
+                        ImGui::PopStyleColor(4);
+                        ImGui::PopStyleVar(2);
+                        ImGui::SameLine(0.0f, 0.0f);
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextUnformatted(after);
+                        ImGui::SameLine(0.0f, 0.0f);
+                        if (GameFont) ImGui::PushFont(GameFont, ImGui::GetFontSize());
+                        const ImVec2 markSize = ImGui::CalcTextSize(marked);
+                        const ImVec2 markPos = ImGui::GetCursorScreenPos();
+                        ImGui::GetWindowDrawList()->AddRectFilled(
+                            ImVec2(markPos.x, markPos.y - 1.0f),
+                            ImVec2(markPos.x + markSize.x + padX * 2.0f, markPos.y + markSize.y + 2.0f),
+                            IM_COL32(255, 226, 102, 255),
+                            4.0f);
+                        ImGui::SetCursorScreenPos(ImVec2(markPos.x + padX, markPos.y));
+                        ImGui::TextUnformatted(marked);
+                        if (GameFont) ImGui::PopFont();
+                    }
                     ImGui::Spacing();
                     if (impedanceGuideTex != 0 && impedanceGuideW > 0 && impedanceGuideH > 0) {
                         const float avail = std::max(1.0f, ImGui::GetContentRegionAvail().x);
@@ -4459,15 +4601,6 @@ void UIManager::RenderUI() {
                         if (imageSpare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + imageSpare);
                         ImGui::Image((void*)(intptr_t)impedanceGuideTex, ImVec2(imageW, imageH));
                         ImGui::Spacing();
-                    }
-                    {
-                        const ImVec2 openSize(220.0f * m_dpiScale, 40.0f * m_dpiScale);
-                        const float spare = ImGui::GetContentRegionAvail().x - openSize.x;
-                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
-                        if (ImGui::Button("Open Impedance Check", openSize)) {
-                            boardTab = 1;
-                            selectBoardTab = true;
-                        }
                     }
                     if (isCheckingImpedance) {
                         const char* chanNames[5] = { "Channel 1", "Channel 2", "Channel 3", "Channel 4", "REF" };
@@ -4524,10 +4657,31 @@ void UIManager::RenderUI() {
                         const float spare = ImGui::GetContentRegionAvail().x - btn.x;
                         if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
                         if (ImGui::Button(findLabel, btn)) reqConnect = true;
+                    }
+                    ImGui::Spacing();
+                    {
+                        const char* statusText = isConnected ? "Status : Connected" : "Status : Disconnected";
+                        ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.0f);
+                        const float radius = 12.0f * m_dpiScale;
+                        const float gap = 10.0f * m_dpiScale;
+                        const float textW = ImGui::CalcTextSize(statusText).x;
+                        const float rowW = radius * 2.0f + gap + textW;
+                        const float spare = ImGui::GetContentRegionAvail().x - rowW;
+                        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
+                        const ImVec2 origin = ImGui::GetCursorScreenPos();
+                        const float lineH = ImGui::GetTextLineHeight();
+                        ImGui::GetWindowDrawList()->AddCircleFilled(
+                            ImVec2(origin.x + radius, origin.y + lineH * 0.5f),
+                            radius,
+                            isConnected ? IM_COL32(46, 160, 67, 255) : IM_COL32(160, 166, 172, 255));
+                        ImGui::Dummy(ImVec2(radius * 2.0f, lineH));
+                        ImGui::SameLine(0.0f, gap);
+                        ImGui::TextUnformatted(statusText);
+                        ImGui::PopFont();
+                    }
+                    if (!isConnected) {
                         ImGui::Spacing();
-                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.40f, 0.44f, 1.0f));
                         DrawCenteredText("If finding the board fails, unplug the dongle and plug it in again.");
-                        ImGui::PopStyleColor();
                     }
                 }
 
@@ -5036,36 +5190,100 @@ void UIManager::RenderUI() {
             }
             ImGui::Spacing();
 
-            if (ImPlot::BeginPlot("##Current Band Powers", ImVec2(-1, ImGui::GetContentRegionAvail().y * 0.5f))) {
-                ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_None);
-                ImPlot::SetupAxesLimits(-0.5, 4.5, 0, 1, ImPlotCond_Always);
-                
-                // Colors for bars: blue, cyan, green, orange, red
-                ImU32 barColors[5] = {
-                    IM_COL32(0,0,255,255),     // Delta (Blue)
-                    IM_COL32(0,255,255,255),   // Theta (Cyan)
-                    IM_COL32(0,255,0,255),     // Alpha (Green)
-                    IM_COL32(255,165,0,255),   // Beta (Orange)
-                    IM_COL32(255,0,0,255)      // Gamma (Red)
-                 };
-
-                for (int i = 0; i < 5; i++) {
-                    if (selectedWaves[i]) {
-                        double x = i;
-                        double y = currentBandPowers[i];
-                        //std::cout << y << " ";
-
-                        ImVec4 colorVec = ColorConvertU32ToFloat4(barColors[i]);
-                        ImPlotSpec spec;
-                        spec.FillColor = colorVec;
-                        spec.FillAlpha = 1.0f;
-                        spec.LineColor = colorVec;
-                        spec.LineWeight = 1.0f;
-
-                        ImPlot::PlotBars(waves[i], &x, &y, 1, 0.5, spec);
-                    }
+            EEGPlotSnapshot bandSnap;
+            {
+                std::lock_guard<std::mutex> lock(eegPlotMutex);
+                bandSnap = eegPlot;
+            }
+            const int fs = bandSnap.samplingRate > 0 ? bandSnap.samplingRate : 200;
+            const float bandLo[5] = { 1.0f, 4.0f, 8.0f, 13.0f, 30.0f };
+            const float bandHi[5] = { 4.0f, 8.0f, 13.0f, 30.0f, 50.0f };
+            double freq[512];
+            double ampl[4][512];
+            int specCount = 0;
+            double yMax = 1.0;
+            for (int ch = 0; ch < 4; ++ch) {
+                int n = std::clamp(bandSnap.liveCount[ch], 0, kEEGLiveSpectrumCapacity);
+                if (n > 512) n = 512;
+                if (n % 2) --n;
+                if (n < 32) continue;
+                std::vector<double> row(static_cast<size_t>(n));
+                const int start = bandSnap.liveCount[ch] - n;
+                double mean = 0.0;
+                for (int i = 0; i < n; ++i) {
+                    row[static_cast<size_t>(i)] = bandSnap.liveY[ch][start + i];
+                    mean += row[static_cast<size_t>(i)];
                 }
+                mean /= static_cast<double>(n);
+                for (int i = 0; i < n; ++i) row[static_cast<size_t>(i)] -= mean;
+                try {
+                    int fftLen = 0;
+                    std::complex<double>* fft = DataFilter::perform_fft(
+                        row.data(), n, (int)WindowOperations::HANNING, &fftLen);
+                    if (fft == nullptr || fftLen <= 0) {
+                        delete[] fft;
+                        continue;
+                    }
+                    const int keep = std::min(fftLen, 512);
+                    if (specCount == 0) {
+                        specCount = keep;
+                        for (int i = 0; i < keep; ++i) {
+                            freq[i] = static_cast<double>(i) * static_cast<double>(fs) / static_cast<double>(n);
+                        }
+                    }
+                    for (int i = 0; i < keep; ++i) {
+                        const double f = freq[i];
+                        bool show = false;
+                        for (int b = 0; b < 5; ++b) {
+                            if (selectedWaves[b] && f >= bandLo[b] && f < bandHi[b]) show = true;
+                        }
+                        if (f < 1.0 || f > 50.0 || !show) {
+                            ampl[ch][i] = std::numeric_limits<double>::quiet_NaN();
+                            continue;
+                        }
+                        // Same single-sided amplitude as the OpenBCI GUI FFT plot.
+                        double mag = std::abs(fft[i]) / static_cast<double>(n);
+                        if (i != 0 && i != n / 2) mag *= 2.0;
+                        if (!std::isfinite(mag) || mag < 0.1) mag = 0.1;
+                        ampl[ch][i] = mag;
+                        if (mag > yMax) yMax = mag;
+                    }
+                    delete[] fft;
+                }
+                catch (const BrainFlowException&) {
+                }
+            }
+            yMax = std::max(1.0, yMax * 1.2);
+
+            static bool fitBands = true;
+            if (ImPlot::BeginPlot("##Current Band Powers", ImVec2(-1, ImGui::GetContentRegionAvail().y * 0.5f))) {
+                ImPlot::SetupAxes("Frequency (Hz)", "Amplitude (\xC2\xB5V)", ImPlotAxisFlags_None, ImPlotAxisFlags_None);
+                ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
+                if (fitBands) {
+                    ImPlot::SetupAxisLimits(ImAxis_X1, 1.0, 50.0, ImPlotCond_Always);
+                    ImPlot::SetupAxisLimits(ImAxis_Y1, 0.1, yMax, ImPlotCond_Always);
+                    fitBands = false;
+                }
+
+                const ImVec4 cols[4] = {
+                    ImVec4(0.20f, 0.62f, 0.92f, 1.0f),
+                    ImVec4(0.95f, 0.55f, 0.16f, 1.0f),
+                    ImVec4(0.28f, 0.74f, 0.42f, 1.0f),
+                    ImVec4(0.78f, 0.38f, 0.74f, 1.0f)
+                };
+                for (int ch = 0; ch < 4; ++ch) {
+                    if (specCount < 2) break;
+                    char name[16];
+                    snprintf(name, sizeof(name), "Ch %d", ch + 1);
+                    ImPlotSpec spec;
+                    spec.LineColor = cols[ch];
+                    spec.LineWeight = 1.4f;
+                    ImPlot::PlotLine(name, freq, ampl[ch], specCount, spec);
+                }
+                const ImVec2 plotPos = ImPlot::GetPlotPos();
+                const ImVec2 plotSize = ImPlot::GetPlotSize();
                 ImPlot::EndPlot();
+                if (DrawZoomFitButton("##bandFit", plotPos, plotSize)) fitBands = true;
             }
         }
 
