@@ -9,7 +9,7 @@ Desktop app for the OpenBCI Ganglion board. Windows and macOS each build their o
 | `vcpkg.json` | Yes | Names the libraries every machine must install (GLFW, GLAD, Eigen). |
 | `CMakeLists.txt` | Yes | Build description. |
 | `build.bat` | Yes | Windows build. Downloads vcpkg if it is missing. |
-| `build.sh`, `Build Ganglion.command` | Yes | macOS build. Downloads vcpkg if it is missing, then opens the app. |
+| `build.sh`, `build.command` | Yes | macOS build. Downloads vcpkg if it is missing, then opens the app. |
 | `AppCore/` | Yes | Source, assets, and the BrainFlow binaries the app links. |
 | `vcpkg/` | No | A local clone of vcpkg, bootstrapped for this operating system. |
 | `vcpkg_installed/` | No | Libraries vcpkg compiled for this computer. |
@@ -31,7 +31,7 @@ Desktop app for the OpenBCI Ganglion board. Windows and macOS each build their o
    brew install cmake
    ```
 
-3. In Finder, open this folder and double-click **Build Ganglion.command**.
+3. In Finder, open this folder and double-click **build.command**.
 
    The first run clones vcpkg into `vcpkg/`, compiles the dependencies, builds the app, and opens it. Later runs only recompile what changed.
 
@@ -58,7 +58,7 @@ BrainFlow on Windows comes from `AppCore/external_packages/brainflow-prebuilt`. 
 `build.bat` and `build.sh` are for developing and running on the machine that compiled the app. To give the app to another computer, package a clean folder:
 
 - Windows: double-click `deploy.bat`
-- macOS: `./deploy.sh`
+- macOS: double-click `deploy.command`, or run `./deploy.sh`
 
 The packaged folder is `dist/Ganglion_SSVEP/`:
 

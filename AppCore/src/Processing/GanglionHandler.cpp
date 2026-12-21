@@ -222,6 +222,11 @@ namespace {
     }
 }
 
+void GanglionHandler::PublishSSVEPSnapshotLocked() {
+    ssvepSnapshot = ssvepDetector.Snapshot();
+    ApplyCalibrationSnrGate(calibrationSession, ssvepSnapshot);
+}
+
 void GanglionHandler::SetSSVEPDetectionEnabled(bool enabled) {
     if (ssvepDetectionEnabled == enabled) return;
     ssvepDetectionEnabled = enabled;
@@ -230,7 +235,7 @@ void GanglionHandler::SetSSVEPDetectionEnabled(bool enabled) {
     ssvepDetector.SetRefreshHz(monitorRefreshHz);
     lastDetectSample = sampleIndex;
     std::lock_guard<std::mutex> lock(dataMutex);
-    ssvepSnapshot = ssvepDetector.Snapshot();
+    PublishSSVEPSnapshotLocked();
 }
 
 void GanglionHandler::SetSSVEPWindow(float windowSeconds) {
@@ -238,7 +243,7 @@ void GanglionHandler::SetSSVEPWindow(float windowSeconds) {
     currentWindowSec = windowSeconds;
     // For your immediate goal, hop ratio equals window ratio (no stride/overlap)
     ssvepDetector.SetWindowConfig(windowSeconds, windowSeconds);
-    ssvepSnapshot = ssvepDetector.Snapshot();
+    PublishSSVEPSnapshotLocked();
 }
 
 void GanglionHandler::SetTargetFrequencies(const float hz[4]) {
@@ -254,7 +259,7 @@ void GanglionHandler::SetTargetFrequencies(const float hz[4]) {
     
     // Forward the frequencies to the CCA detector
     ssvepDetector.SetTargetFrequencies(hz);
-    ssvepSnapshot = ssvepDetector.Snapshot();
+    PublishSSVEPSnapshotLocked();
 }
 
 void GanglionHandler::ApplySSVEPPlotFilters(float* y, int n, int samplingRate, double lowHz, double highHz) {
@@ -729,7 +734,7 @@ void GanglionHandler::TrySSVEPDetect(const bool enabled[4]) {
 
     if (!any || shortest < windowN) {
         std::lock_guard<std::mutex> lock(dataMutex);
-        ssvepSnapshot = ssvepDetector.Snapshot();
+        PublishSSVEPSnapshotLocked();
         publishPause();
         return;
     }
@@ -737,8 +742,7 @@ void GanglionHandler::TrySSVEPDetect(const bool enabled[4]) {
         && sampleIndex - lastDetectSample < static_cast<std::uint64_t>(hopN)
         && ssvepDetector.Snapshot().ready) {
         std::lock_guard<std::mutex> lock(dataMutex);
-        ssvepSnapshot = ssvepDetector.Snapshot();
-        ApplyCalibrationSnrGate(calibrationSession, ssvepSnapshot);
+        PublishSSVEPSnapshotLocked();
         publishPause();
         return;
     }
@@ -774,8 +778,7 @@ void GanglionHandler::TrySSVEPDetect(const bool enabled[4]) {
     if (ssvepDetector.Snapshot().ready) PlayDetectionChime();
     {
         std::lock_guard<std::mutex> lock(dataMutex);
-        ssvepSnapshot = ssvepDetector.Snapshot();
-        ApplyCalibrationSnrGate(calibrationSession, ssvepSnapshot);
+        PublishSSVEPSnapshotLocked();
     }
     publishPause();
 }

@@ -79,6 +79,10 @@ private:
     void ClearEEGRingsLocked();
     void PushEEGSample(int channel, float timeSec, float valueUv);
     void TrySSVEPDetect(const bool enabled[4]);
+    // Copies the detector result and applies the calibration SNR gate.
+    // Caller must hold dataMutex. Publishing the ungated detector snapshot
+    // makes the SSVEP graph flip between Detected and Below threshold.
+    void PublishSSVEPSnapshotLocked();
 
     BoardShim* board = nullptr;
     std::atomic<bool> connected = false;

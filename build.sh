@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rebuild Ganglion and launch it.
-# From Finder, double-click "Build Ganglion.command".
+# From Finder, double-click "build.command".
 # From Terminal: ./build.sh
 # Pass --build-only to compile without opening the app.
 

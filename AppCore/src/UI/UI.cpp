@@ -43,9 +43,102 @@
 #include <sstream>
 #include <fstream>
 #include <iomanip>
+#include <cstdlib>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(__APPLE__)
+namespace {
+
+std::string LowerAscii(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
+}
+
+// The serial node sits under the CDC driver. The USB name and ids live on
+// ancestors, and the key names differ between IOUSBDevice and IOUSBHostDevice.
+CFTypeRef FindUsbProperty(io_registry_entry_t entry, CFStringRef key) {
+    return IORegistryEntrySearchCFProperty(
+        entry, kIOServicePlane, key, kCFAllocatorDefault,
+        kIORegistryIterateRecursively | kIORegistryIterateParents);
+}
+
+std::string UsbString(io_registry_entry_t entry, CFStringRef key) {
+    CFTypeRef value = FindUsbProperty(entry, key);
+    if (!value) return {};
+    std::string text;
+    if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        char buffer[512];
+        if (CFStringGetCString(static_cast<CFStringRef>(value), buffer, sizeof(buffer), kCFStringEncodingUTF8)) {
+            text = buffer;
+        }
+    }
+    CFRelease(value);
+    return text;
+}
+
+int UsbNumber(io_registry_entry_t entry, CFStringRef key) {
+    CFTypeRef value = FindUsbProperty(entry, key);
+    if (!value) return -1;
+    int number = -1;
+    if (CFGetTypeID(value) == CFNumberGetTypeID()) {
+        CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberIntType, &number);
+    }
+    else if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        char buffer[32];
+        if (CFStringGetCString(static_cast<CFStringRef>(value), buffer, sizeof(buffer), kCFStringEncodingUTF8)) {
+            char* end = nullptr;
+            const long parsed = std::strtol(buffer, &end, 0);
+            if (end != buffer) number = static_cast<int>(parsed);
+        }
+    }
+    CFRelease(value);
+    return number;
+}
+
+int FirstUsbNumber(io_registry_entry_t entry, std::initializer_list<CFStringRef> keys) {
+    for (CFStringRef key : keys) {
+        const int number = UsbNumber(entry, key);
+        if (number >= 0) return number;
+    }
+    return -1;
+}
+
+// The Ganglion dongle is a Bluegiga BLED112: vendor 0x2458, product 0x0001,
+// name "Low Energy Dongle". That string does not contain "serial".
+bool IsGanglionDongle(int vendorId, int productId, const std::string& namesLower) {
+    if (vendorId == 0x2458 && productId == 0x0001) return true;
+    if (namesLower.find("bled112") != std::string::npos) return true;
+    if (namesLower.find("low energy dongle") != std::string::npos) return true;
+    if (namesLower.find("bluegiga") != std::string::npos) return true;
+    return false;
+}
+
+bool IsGanglionDongle(io_registry_entry_t serialClient) {
+    const int vendorId = FirstUsbNumber(serialClient, { CFSTR("idVendor"), CFSTR("VendorID") });
+    const int productId = FirstUsbNumber(serialClient, { CFSTR("idProduct"), CFSTR("ProductID") });
+    const CFStringRef nameKeys[] = {
+        CFSTR("USB Product Name"),
+        CFSTR("USB Vendor Name"),
+        CFSTR("Product Name"),
+        CFSTR("Vendor Name")
+    };
+    std::string names;
+    for (CFStringRef key : nameKeys) {
+        const std::string part = LowerAscii(UsbString(serialClient, key));
+        if (part.empty()) continue;
+        if (!names.empty()) names.push_back(' ');
+        names += part;
+    }
+    return IsGanglionDongle(vendorId, productId, names);
+}
+
+}
+#endif
 
 void UIManager::UpdateAvailablePorts() {
     availablePorts.clear();
@@ -86,44 +179,23 @@ void UIManager::UpdateAvailablePorts() {
     }
 
 #elif defined(__APPLE__)
-    // ==================================================
-    // --- MACOS IOKIT HARDWARE FILTERING ---
-    // ==================================================
-    // Note: Requires linking: -framework IOKit -framework CoreFoundation
-    io_iterator_t iter;
+    // Open /dev/cu.* (callout). /dev/tty.* waits for a carrier and stalls the connect.
+    io_iterator_t iter = 0;
     CFMutableDictionaryRef matchingDict = IOServiceMatching(kIOSerialBSDServiceValue);
     if (matchingDict) {
-        // Look through all serial devices (including USB Modems)
         CFDictionarySetValue(matchingDict, CFSTR(kIOSerialBSDTypeKey), CFSTR(kIOSerialBSDAllTypes));
         if (IOServiceGetMatchingServices(0, matchingDict, &iter) == KERN_SUCCESS) {
             io_object_t device;
             while ((device = IOIteratorNext(iter))) {
-                // Fetch the actual dialout callout path (e.g., /dev/cu.usbmodem14101)
-                CFTypeRef pathRef = IORegistryEntryCreateCFProperty(device, CFSTR(kIOCalloutDeviceKey), kCFAllocatorDefault, 0);
+                CFTypeRef pathRef = IORegistryEntryCreateCFProperty(
+                    device, CFSTR(kIOCalloutDeviceKey), kCFAllocatorDefault, 0);
                 if (pathRef) {
                     char pathBuf[256];
-                    if (CFStringGetCString((CFStringRef)pathRef, pathBuf, sizeof(pathBuf), kCFStringEncodingUTF8)) {
-                        std::string pathStr(pathBuf);
-                        bool isDongle = false;
-
-                        // Navigate to the parent USB layout configuration to read the hardware manufacturer name
-                        io_registry_entry_t parent;
-                        if (IORegistryEntryGetParentEntry(device, kIOServicePlane, &parent) == KERN_SUCCESS) {
-                            CFTypeRef propRef = IORegistryEntryCreateCFProperty(parent, CFSTR("Product Name"), kCFAllocatorDefault, 0);
-                            if (propRef) {
-                                char prodBuf[256];
-                                if (CFStringGetCString((CFStringRef)propRef, prodBuf, sizeof(prodBuf), kCFStringEncodingUTF8)) {
-                                    std::string prodStr(prodBuf);
-                                    if (prodStr.find("serial") != std::string::npos) {
-                                        isDongle = true;
-                                    }
-                                }
-                                CFRelease(propRef);
-                            }
-                            IOObjectRelease(parent);
-                        }
-
-                        if (isDongle) {
+                    if (CFStringGetCString(static_cast<CFStringRef>(pathRef), pathBuf, sizeof(pathBuf), kCFStringEncodingUTF8)) {
+                        const std::string pathStr(pathBuf);
+                        const bool callout = pathStr.rfind("/dev/cu.", 0) == 0;
+                        if (callout && IsGanglionDongle(device)
+                            && std::find(availablePorts.begin(), availablePorts.end(), pathStr) == availablePorts.end()) {
                             availablePorts.push_back(pathStr);
                         }
                     }
@@ -5011,9 +5083,9 @@ void UIManager::RenderUI() {
             }
             if (statusFont) ImGui::PopFont();
 
-            const char* connectLabel = isCheckingImpedance
-                ? "Stop checking and connect to board"
-                : "Connect to board";
+            const char* connectLabel = "Connect to board";
+            if (isCheckingImpedance) connectLabel = "Stop checking and connect to board";
+            else if (isConnected) connectLabel = "Disconnect";
             const float connectH = 40.0f * m_dpiScale;
             const float connectGap = 8.0f * m_dpiScale;
             const float remainH = ImGui::GetContentRegionAvail().y;
@@ -5024,7 +5096,8 @@ void UIManager::RenderUI() {
                 ImGui::Spacing();
             }
             if (ImGui::Button(connectLabel, ImVec2(-1.0f, connectH))) {
-                reqConnect = true;
+                if (isConnected && !isCheckingImpedance) reqDisconnect = true;
+                else reqConnect = true;
             }
             ImGui::EndChild();
 
