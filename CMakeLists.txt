@@ -114,24 +114,44 @@ if(APPLE)
         "-framework Carbon"
         "-framework OpenGL"
     )
-    # BrainFlow dlopens GanglionLib from the exe directory
+    # Local builds keep dylibs next to the binary. The deploy folder puts them
+    # in lib/. BrainFlow loads GanglionLib from BoardController's directory.
     set_target_properties(Ganglion_SSVEP PROPERTIES
-        BUILD_RPATH "@executable_path"
-        INSTALL_RPATH "@executable_path"
+        BUILD_RPATH "@executable_path;@executable_path/lib"
+        INSTALL_RPATH "@executable_path;@executable_path/lib"
     )
 elseif(WIN32)
-    target_link_libraries(Ganglion_SSVEP PRIVATE opengl32 setupapi ole32 uuid dwmapi winmm)
+    target_link_libraries(Ganglion_SSVEP PRIVATE opengl32 setupapi ole32 uuid dwmapi winmm delayimp)
+    # Delay-load so main() can add lib/ to the DLL search path before these
+    # libraries are opened. Development builds still keep the DLLs beside the exe.
+    target_link_options(Ganglion_SSVEP PRIVATE
+        "/DELAYLOAD:BoardController.dll"
+        "/DELAYLOAD:DataHandler.dll"
+        "/DELAYLOAD:glfw3.dll"
+    )
 endif()
 
 file(TO_CMAKE_PATH "${CMAKE_SOURCE_DIR}/AppCore/assets" GANGLION_ASSET_DIR_NORM)
 target_compile_definitions(Ganglion_SSVEP PRIVATE "GANGLION_ASSET_DIR=\"${GANGLION_ASSET_DIR_NORM}\"")
 
-# Copy BrainFlow native libs next to the binary (GanglionLib is loaded at runtime).
+# Copy only the runtime libraries this app loads, plus assets. Import libs and
+# unused BrainFlow board DLLs stay out of the run folder.
 add_custom_command(TARGET Ganglion_SSVEP POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${BRAINFLOW_ROOT}/lib"
-            "$<TARGET_FILE_DIR:Ganglion_SSVEP>"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_SOURCE_DIR}/AppCore/assets"
-            "$<TARGET_FILE_DIR:Ganglion_SSVEP>/assets"
+    COMMAND ${CMAKE_COMMAND}
+            -DEXE_DIR="$<TARGET_FILE_DIR:Ganglion_SSVEP>"
+            -DASSET_SRC="${CMAKE_SOURCE_DIR}/AppCore/assets"
+            -DBRAINFLOW_LIB="${BRAINFLOW_ROOT}/lib"
+            -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_deps.cmake"
+    COMMENT "Copying runtime libraries and assets"
+)
+
+add_custom_target(deploy
+    COMMAND ${CMAKE_COMMAND}
+            -DEXE="$<TARGET_FILE:Ganglion_SSVEP>"
+            -DOUT_DIR="${CMAKE_SOURCE_DIR}/dist/Ganglion_SSVEP"
+            -DASSET_SRC="${CMAKE_SOURCE_DIR}/AppCore/assets"
+            -DBRAINFLOW_LIB="${BRAINFLOW_ROOT}/lib"
+            -P "${CMAKE_SOURCE_DIR}/cmake/package_runtime.cmake"
+    DEPENDS Ganglion_SSVEP
+    COMMENT "Packaging a clean Ganglion_SSVEP folder"
 )

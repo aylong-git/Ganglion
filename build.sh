@@ -2,11 +2,16 @@
 # Rebuild Ganglion and launch it.
 # From Finder, double-click "Build Ganglion.command".
 # From Terminal: ./build.sh
+# Pass --build-only to compile without opening the app.
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
+BUILD_ONLY=0
+if [ "${1:-}" = "--build-only" ]; then
+    BUILD_ONLY=1
+fi
 
 echo "========================================="
 echo "Building Ganglion SSVEP Interface (macOS)"
@@ -80,6 +85,13 @@ fi
 if [ ! -x "$APP" ]; then
     echo "[ERROR] Build finished, but Ganglion_SSVEP was not found."
     exit 1
+fi
+
+if [ "$BUILD_ONLY" -eq 1 ]; then
+    echo "========================================="
+    echo "Build complete: $APP"
+    echo "========================================="
+    exit 0
 fi
 
 echo "========================================="

@@ -455,9 +455,12 @@ void SSVEPDetector::SetWindowConfig(float windowSeconds, float hopSeconds) {
 }
 
 void SSVEPDetector::Reset() {
+    float keepHz[4];
+    for (int i = 0; i < 4; ++i) keepHz[i] = snap.targetHz[i];
     voteFilled = 0;
     voteWrite = 0;
     snap = {};
+    for (int i = 0; i < 4; ++i) snap.targetHz[i] = keepHz[i];
     snap.refreshHz = refreshHz;
     snap.windowSec = windowSec;
     snap.hopSec = hopSec;

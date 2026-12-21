@@ -22,8 +22,11 @@ extern "C" {
 #endif
 
 #include "InputManager.h"
+#include "Utils.h"
 
 int main() {
+    ConfigureRuntimeLibrarySearch();
+
     // Initialize our two main systems
     UIManager uiManager;
     GanglionHandler ganglionBoard;
@@ -147,36 +150,24 @@ int main() {
                 uiManager.reqStopRecord = false;
             }
 
+            // Keep the detector and the SSVEP plot on the frequencies typed on
+            // the boards, including while the Ganglion is still disconnected.
+            ganglionBoard.SetMonitorRefreshHz(uiManager.monitorRefreshHz.load());
+            ganglionBoard.SetSSVEPWindow(uiManager.SSVEPWindowDuration);
+            ganglionBoard.SetSSVEPDetectionEnabled(uiManager.ssvepDetectionEnabled);
+
+            // The boards flicker at the typed frequency. Contrast mode halves
+            // the screen pattern rate, and the SSVEP stays at the typed value.
+            float brainHz[4];
+            for (int i = 0; i < 4; ++i) {
+                brainHz[i] = std::clamp(uiManager.SSVEPBoardLayout.customHz[i], 5.0f, 40.0f);
+            }
+            ganglionBoard.SetTargetFrequencies(brainHz);
+
             // 2. Process Data if Connected
             if (ganglionBoard.IsConnected()) {
 
                 const std::vector<int> activeChannels = { 1, 2, 3, 4 };
-                ganglionBoard.SetMonitorRefreshHz(uiManager.monitorRefreshHz.load());
-                
-                // 1. Sync the Window Duration from the UI Slider
-                ganglionBoard.SetSSVEPWindow(uiManager.SSVEPWindowDuration);
-                ganglionBoard.SetSSVEPDetectionEnabled(uiManager.ssvepDetectionEnabled);
-
-                // 2. Sync Target Frequencies (Accounting for Monitor Snapping & Contrast Mode)
-                float brainHz[4];
-                int refresh = uiManager.monitorRefreshHz.load();
-                if (refresh < 30) refresh = 60; // Safety fallback
-
-                for (int i = 0; i < 4; ++i) {
-                    bool contrast = SSVEPPatternHasContrast(uiManager.SSVEPBoardLayout.patternMode)
-                        && uiManager.SSVEPBoardLayout.contrastMode;
-                    // The physical screen flicker target
-                    const float boardHz = std::clamp(uiManager.SSVEPBoardLayout.customHz[i], 5.0f, 40.0f);
-                    float screenTarget = contrast ? (boardHz / 2.0f) : boardHz;
-                    
-                    // Exact physical monitor frames per cycle
-                    int periodFrames = std::max(2, static_cast<int>(std::lround(static_cast<double>(refresh) / screenTarget)));
-                    float realizedScreenHz = static_cast<float>(refresh) / static_cast<float>(periodFrames);
-                    
-                    // The SSVEP brain response is double the visual flicker in contrast mode
-                    brainHz[i] = contrast ? (realizedScreenHz * 2.0f) : realizedScreenHz;
-                }
-                ganglionBoard.SetTargetFrequencies(brainHz);
                 std::chrono::duration<double, std::milli> elapsedSnapshot = loopStart - lastSnapshotTime;
                 bool updatePlot = false;
                 if (uiManager.signalTabActive.load() && elapsedSnapshot.count() >= 33.3) {
@@ -227,6 +218,9 @@ int main() {
             }
             else {
                 uiManager.ssvepFlickerPaused.store(false);
+                SSVEPDetectSnapshot detect = ganglionBoard.GetSSVEPSnapshot();
+                std::lock_guard<std::mutex> lock(uiManager.eegPlotMutex);
+                uiManager.SSVEPDetect = std::move(detect);
             }
             if (!ganglionBoard.IsConnected() && uiManager.isRecording.load()) {
                 eegRecorder.Stop();

@@ -33,11 +33,40 @@ static fs::path ExecutableDirectory() {
 #endif
 }
 
+void ConfigureRuntimeLibrarySearch() {
+#if defined(_WIN32)
+    wchar_t buf[MAX_PATH] = {};
+    DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    const fs::path libDir = fs::path(buf).parent_path() / "lib";
+    std::error_code ec;
+    if (!fs::is_directory(libDir, ec)) return;
+    SetDllDirectoryW(libDir.wstring().c_str());
+#endif
+}
+
+#if defined(_WIN32)
+namespace {
+// Delay-loaded DLLs are resolved on first call. Run before other static
+// constructors so a packaged lib/ folder is already on the search path.
+struct RuntimeLibrarySearchInit {
+    RuntimeLibrarySearchInit() { ConfigureRuntimeLibrarySearch(); }
+};
+}
+#pragma init_seg(lib)
+static RuntimeLibrarySearchInit g_runtimeLibrarySearchInit;
+#endif
+
 std::string GetAssetPath(const std::string& relativeUnderAssets) {
     const fs::path rel(relativeUnderAssets);
     std::vector<fs::path> roots;
     const fs::path exeDir = ExecutableDirectory();
     roots.push_back(exeDir / "assets");
+#ifdef __APPLE__
+    // Harmless for the current naked binary; also works if a later .app
+    // bundle stores assets in Contents/Resources.
+    roots.push_back(exeDir.parent_path() / "Resources" / "assets");
+#endif
 #ifdef GANGLION_ASSET_DIR
     roots.push_back(fs::path(GANGLION_ASSET_DIR));
 #endif

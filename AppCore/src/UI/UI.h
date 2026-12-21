@@ -130,7 +130,7 @@ public:
     bool selectGameTab = false;
     bool boardSwitchReady = false;
     int wavesView = 0;
-    int lightsView = 0;
+    int lightsView = 1;
     float navMenuX = 0.0f;
     float navMenuY = 0.0f;
     int SSVEPTestSeq[12] = {};

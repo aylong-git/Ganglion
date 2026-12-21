@@ -2,6 +2,7 @@
 /build/
 /out/
 /bin/
+/dist/
 
 # vcpkg is installed on each machine by build.sh / build.bat.
 # vcpkg.json is the dependency list and stays in git.

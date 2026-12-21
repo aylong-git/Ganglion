@@ -52,3 +52,23 @@ The app is `build/Ganglion_SSVEP`.
 The first run clones vcpkg into `vcpkg\`, compiles the dependencies, and builds the app. The executable is in `build\` or `build\Release\`.
 
 BrainFlow on Windows comes from `AppCore/external_packages/brainflow-prebuilt`. On macOS, `build.sh` unpacks the Mac libraries from `AppCore/external_packages/compiled_libs.tar` into `AppCore/external_packages/brainflow-macos/`.
+
+## Deploy
+
+`build.bat` and `build.sh` are for developing and running on the machine that compiled the app. To give the app to another computer, package a clean folder:
+
+- Windows: double-click `deploy.bat`
+- macOS: `./deploy.sh`
+
+The packaged folder is `dist/Ganglion_SSVEP/`:
+
+```
+Ganglion_SSVEP.exe      (Windows)
+Ganglion_SSVEP          (macOS)
+lib/                    runtime libraries
+assets/                 fonts, images, and sounds
+```
+
+Copy that whole folder. Keep `lib/` and `assets/` beside the executable. On Windows, start `Ganglion_SSVEP.exe`. On macOS, start `Ganglion_SSVEP`.
+
+The build folder can still keep libraries next to the executable so a local run stays simple. The deploy folder is the one meant to be copied.

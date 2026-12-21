@@ -237,7 +237,8 @@ void GanglionHandler::SetSSVEPWindow(float windowSeconds) {
     std::lock_guard<std::mutex> lock(dataMutex);
     currentWindowSec = windowSeconds;
     // For your immediate goal, hop ratio equals window ratio (no stride/overlap)
-    ssvepDetector.SetWindowConfig(windowSeconds, windowSeconds); 
+    ssvepDetector.SetWindowConfig(windowSeconds, windowSeconds);
+    ssvepSnapshot = ssvepDetector.Snapshot();
 }
 
 void GanglionHandler::SetTargetFrequencies(const float hz[4]) {
@@ -253,6 +254,7 @@ void GanglionHandler::SetTargetFrequencies(const float hz[4]) {
     
     // Forward the frequencies to the CCA detector
     ssvepDetector.SetTargetFrequencies(hz);
+    ssvepSnapshot = ssvepDetector.Snapshot();
 }
 
 void GanglionHandler::ApplySSVEPPlotFilters(float* y, int n, int samplingRate, double lowHz, double highHz) {

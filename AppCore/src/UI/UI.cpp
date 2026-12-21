@@ -1505,6 +1505,82 @@ void DrawSSVEPFixation(ImDrawList* draw, ImVec2 topLeft, float side, float signa
     draw->AddLine(ImVec2(center.x, center.y + innerRadius), ImVec2(center.x, center.y + outerStroke), line, thickness);
 }
 
+void DrawMonitorChrome(ImDrawList* draw, ImVec2 bezelMin, ImVec2 bezelMax, float dpi) {
+    if (!draw) return;
+
+    const float bezelW = bezelMax.x - bezelMin.x;
+    const float neckW = std::max(18.0f * dpi, bezelW * 0.07f);
+    const float neckH = 16.0f * dpi;
+    const float baseW = std::max(neckW * 2.6f, bezelW * 0.26f);
+    const float baseH = 10.0f * dpi;
+    const float cx = 0.5f * (bezelMin.x + bezelMax.x);
+    const float round = 10.0f * dpi;
+    const ImU32 body = IM_COL32(46, 50, 56, 255);
+    const ImU32 bodyEdge = IM_COL32(24, 26, 30, 255);
+    const ImU32 stand = IM_COL32(68, 72, 78, 255);
+
+    draw->AddRectFilled(bezelMin, bezelMax, body, round);
+    draw->AddRect(bezelMin, bezelMax, bodyEdge, round, 0, 1.6f * dpi);
+
+    const ImVec2 neckMin(cx - neckW * 0.5f, bezelMax.y - 1.0f * dpi);
+    const ImVec2 neckMax(cx + neckW * 0.5f, bezelMax.y + neckH);
+    draw->AddRectFilled(neckMin, neckMax, stand, 2.0f * dpi);
+
+    const ImVec2 baseMin(cx - baseW * 0.5f, neckMax.y - 1.0f * dpi);
+    const ImVec2 baseMax(cx + baseW * 0.5f, neckMax.y + baseH);
+    draw->AddRectFilled(baseMin, baseMax, stand, baseH * 0.5f);
+    draw->AddRect(baseMin, baseMax, bodyEdge, baseH * 0.5f, 0, 1.2f * dpi);
+
+    draw->AddCircleFilled(
+        ImVec2(cx, bezelMax.y - 5.5f * dpi),
+        2.3f * dpi,
+        IM_COL32(72, 196, 112, 255));
+}
+
+void EnsureSSVEPBoardLayout(SSVEPBoardLayout& layout, bool& layoutInit, float monitorW, float monitorH, float dpi) {
+    if (layoutInit) return;
+    if (monitorW < 8.0f) monitorW = 1920.0f;
+    if (monitorH < 8.0f) monitorH = 1080.0f;
+
+    const float insetX = 8.0f * dpi / monitorW;
+    const float insetY = 8.0f * dpi / monitorH;
+    const float iconGap = 6.0f * dpi;
+    // Same long-key aspect the Boards preview uses when the art size is unknown.
+    const float lw = 388.0f;
+    const float lh = 244.0f;
+
+    for (int i = 0; i < kSSVEPBoardCount; ++i) {
+        layout.sizeFrac[i] = ClampedBoardSizeFrac(layout.sizeFrac[i]);
+        const float side = std::max(8.0f, monitorW * layout.sizeFrac[i]);
+        float dw = 0.0f, dh = 0.0f;
+        KeyIconCatalog::DisplaySize(lw, lh, side, lw, lh, dw, dh);
+        const float footprint = SSVEPBoardIsNull(i) ? side : (side + iconGap + dh);
+        const float footprintY = footprint / monitorH;
+        const float sideX = side / monitorW;
+        if (i == 0) {
+            layout.nx[i] = insetX;
+            layout.ny[i] = insetY;
+        }
+        else if (i == 1) {
+            layout.nx[i] = 1.0f - insetX - sideX;
+            layout.ny[i] = insetY;
+        }
+        else if (i == 2) {
+            layout.nx[i] = insetX;
+            layout.ny[i] = 1.0f - insetY - footprintY;
+        }
+        else if (i == 3) {
+            layout.nx[i] = 1.0f - insetX - sideX;
+            layout.ny[i] = 1.0f - insetY - footprintY;
+        }
+        else {
+            layout.nx[i] = 0.5f * (1.0f - sideX);
+            layout.ny[i] = 1.0f - insetY - footprintY;
+        }
+    }
+    layoutInit = true;
+}
+
 void DrawSSVEPPreviewBoards(ImVec2 origin, ImVec2 size, bool previewOn, float dpi, ImFont* keyFont,
     SSVEPBoardLayout* layout, bool* layoutInit, float monitorW, float monitorH,
     int refreshHz, std::uint64_t frame, unsigned int patternTex, unsigned int patternInvTex,
@@ -1513,8 +1589,26 @@ void DrawSSVEPPreviewBoards(ImVec2 origin, ImVec2 size, bool previewOn, float dp
 
     const float monitorPad = 10.0f * dpi;
     const float monitorAspect = (monitorH > 0.01f) ? (monitorW / monitorH) : (16.0f / 9.0f);
-    ImVec2 monSize = size;
-    const ImVec2 monOrigin = FitAspectRect(origin, size, monitorAspect, monitorPad, &monSize);
+    const float bezel = 16.0f * dpi;
+    const float neckH = 16.0f * dpi;
+    const float baseH = 10.0f * dpi;
+    const float standH = neckH + baseH;
+    const float availW = std::max(8.0f, size.x - 2.0f * monitorPad);
+    const float availH = std::max(8.0f, size.y - 2.0f * monitorPad);
+    float screenW = std::max(8.0f, availW - 2.0f * bezel);
+    float screenH = screenW / monitorAspect;
+    if (screenH + 2.0f * bezel + standH > availH) {
+        screenH = std::max(8.0f, availH - 2.0f * bezel - standH);
+        screenW = screenH * monitorAspect;
+    }
+    const float outerW = screenW + 2.0f * bezel;
+    const float outerH = screenH + 2.0f * bezel + standH;
+    const float outerX = origin.x + 0.5f * (size.x - outerW);
+    const float outerY = origin.y + 0.5f * (size.y - outerH);
+    const ImVec2 bezelMin(outerX, outerY);
+    const ImVec2 bezelMax(outerX + outerW, outerY + screenH + 2.0f * bezel);
+    ImVec2 monSize(screenW, screenH);
+    const ImVec2 monOrigin(outerX + bezel, outerY + bezel);
 
     const float inset = 8.0f * dpi;
     const float iconGap = 6.0f * dpi;
@@ -1549,27 +1643,16 @@ void DrawSSVEPPreviewBoards(ImVec2 origin, ImVec2 size, bool previewOn, float dp
     }
 
     if (!*layoutInit) {
-        const ImVec2 defaults[kSSVEPBoardCount] = {
-            ImVec2(monOrigin.x + inset, monOrigin.y + inset),
-            ImVec2(monOrigin.x + monSize.x - inset - sides[1], monOrigin.y + inset),
-            ImVec2(monOrigin.x + inset, monOrigin.y + monSize.y - inset - footprints[2]),
-            ImVec2(monOrigin.x + monSize.x - inset - sides[3], monOrigin.y + monSize.y - inset - footprints[3]),
-            ImVec2(monOrigin.x + 0.5f * (monSize.x - sides[kSSVEPNullBoard]),
-                monOrigin.y + monSize.y - inset - footprints[kSSVEPNullBoard])
-        };
-        for (int i = 0; i < kSSVEPBoardCount; ++i) {
-            layout->nx[i] = (defaults[i].x - monOrigin.x) / monSize.x;
-            layout->ny[i] = (defaults[i].y - monOrigin.y) / monSize.y;
-        }
-        *layoutInit = true;
+        EnsureSSVEPBoardLayout(*layout, *layoutInit, monitorW, monitorH, dpi);
     }
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
 
     const ImVec2 monMax(monOrigin.x + monSize.x, monOrigin.y + monSize.y);
-    draw->AddRectFilled(monOrigin, monMax, IM_COL32(245, 245, 245, 70));
-    draw->AddRect(monOrigin, monMax, IM_COL32(70, 70, 70, 255), 0.0f, 0, 5.0f * dpi);
+    DrawMonitorChrome(draw, bezelMin, bezelMax, dpi);
+    draw->AddRectFilled(monOrigin, monMax, IM_COL32(248, 248, 248, 255));
+    draw->AddRect(monOrigin, monMax, IM_COL32(18, 18, 18, 255), 0.0f, 0, 1.5f * dpi);
 
     ImVec2 corners[kSSVEPBoardCount];
     const ImVec2 backupCursorPos = ImGui::GetCursorPos();
@@ -2836,16 +2919,16 @@ void UIManager::DrawNavMenu() {
         closeMenu();
     }
     beginGroup("##navFlicker");
-    if (row("1. Boards", sideTab == 1 && lessonStep == 0 && lightsView == 0, plain, ink, false)) {
-        sideTab = 1;
-        lessonStep = 0;
-        lightsView = 0;
-        closeMenu();
-    }
-    if (row("2. Calibrate", sideTab == 1 && lessonStep == 0 && lightsView == 1, plain, ink, false)) {
+    if (row("1. Calibrate", sideTab == 1 && lessonStep == 0 && lightsView == 1, plain, ink, false)) {
         sideTab = 1;
         lessonStep = 0;
         lightsView = 1;
+        closeMenu();
+    }
+    if (row("2. Boards", sideTab == 1 && lessonStep == 0 && lightsView == 0, plain, ink, false)) {
+        sideTab = 1;
+        lessonStep = 0;
+        lightsView = 0;
         closeMenu();
     }
     endGroup();
@@ -3730,6 +3813,12 @@ static const RaceCarOption kRaceCars[] = {
     { "Toothless", "racecars/toothless.png" },
 };
 static constexpr int kRaceCarCount = 15;
+static char gRaceRacerName[31] = "You";
+
+static const char* RaceRacerName() {
+    return gRaceRacerName[0] != '\0' ? gRaceRacerName : "You";
+}
+
 static int gRaceCarIndex = 0;
 static unsigned gRaceCarTex[kRaceCarCount] = {};
 static bool gRaceCarsLoaded = false;
@@ -3800,7 +3889,7 @@ void DrawRaceLengthBar(float dpi, int& scriptMode, int& customLetters, char* cus
 }
 
 bool DrawRaceFinishPanel(float dpi, int letters, double seconds, double lph, int carIndex,
-    const std::vector<double>& history) {
+    const std::vector<double>& history, const char* actionLabel = "Race again") {
     const float availW = ImGui::GetContentRegionAvail().x;
     const float availH = ImGui::GetContentRegionAvail().y;
     const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -3835,13 +3924,13 @@ bool DrawRaceFinishPanel(float dpi, int letters, double seconds, double lph, int
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.16f, 0.33f, 0.55f, 1.0f));
         ImGui::TextUnformatted("Race complete");
         ImGui::PopStyleColor();
-        ImGui::Text("Racer: You");
+        ImGui::Text("Racer: %s", RaceRacerName());
         ImGui::Text("Racecar: %s", carName);
         ImGui::Text("Letters: %d", letters);
         const int mins = static_cast<int>(seconds / 60.0);
         const double secs = seconds - static_cast<double>(mins) * 60.0;
         ImGui::Text("Time: %d:%04.1f", mins, secs);
-        ImGui::Text("LPH: %d", static_cast<int>(std::lround(lph)));
+        ImGui::Text("Letter Per Hour (LPH): %d", static_cast<int>(std::lround(lph)));
         ImGui::PopFont();
     }
     ImGui::EndChild();
@@ -3879,7 +3968,7 @@ bool DrawRaceFinishPanel(float dpi, int letters, double seconds, double lph, int
     const ImVec2 againSize(160.0f * dpi, againH);
     const float spare = ImGui::GetContentRegionAvail().x - againSize.x;
     if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + spare * 0.5f);
-    return ImGui::Button("Race again", againSize);
+    return ImGui::Button(actionLabel, againSize);
 }
 
 void DrawCarPlaceholder(ImDrawList* draw, ImVec2 pos, ImVec2 size, ImU32 color, unsigned texture) {
@@ -3917,6 +4006,7 @@ void DrawTypeRacer(float dpi, ImFont* passageFont) {
     static double finishLph = 0.0;
     static int finishCar = 0;
     static std::vector<double> sessionLph;
+    static bool viewingStats = false;
     static unsigned goalTex = 0;
     static bool goalTried = false;
     LoadRaceCars();
@@ -3991,6 +4081,12 @@ void DrawTypeRacer(float dpi, ImFont* passageFont) {
         sessionLph.push_back(finishLph);
         resultLogged = true;
     }
+    if (viewingStats) {
+        if (DrawRaceFinishPanel(dpi, finishLetters, finishSeconds, finishLph, finishCar, sessionLph, "Back")) {
+            viewingStats = false;
+        }
+        return;
+    }
     if (phase == Finished) {
         if (DrawRaceFinishPanel(dpi, finishLetters, finishSeconds, finishLph, finishCar, sessionLph)) {
             passage = BuildTypeRacerText(scriptWords, byLetters);
@@ -4007,6 +4103,30 @@ void DrawTypeRacer(float dpi, ImFont* passageFont) {
 
     DrawRaceLengthBar(dpi, scriptMode, customLetters, customBuf, sizeof(customBuf));
     ImGui::Spacing();
+    ImGui::AlignTextToFramePadding();
+    if (passageFont) ImGui::PushFont(passageFont, ImGui::GetFontSize());
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.12f, 0.12f, 1.0f));
+    ImGui::TextUnformatted("Racer:");
+    ImGui::PopStyleColor();
+    if (passageFont) ImGui::PopFont();
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(220.0f * dpi);
+    ImGui::InputText("##raceRacerName", gRaceRacerName, sizeof(gRaceRacerName));
+    if (gRaceRacerName[0] == '\0') {
+        std::snprintf(gRaceRacerName, sizeof(gRaceRacerName), "You");
+    }
+    {
+        const ImVec2 box = ImGui::GetItemRectMin();
+        const ImVec2 pad = ImGui::GetStyle().FramePadding;
+        const ImVec2 nameSize = ImGui::CalcTextSize(gRaceRacerName);
+        const float underlineY = box.y + pad.y + nameSize.y;
+        ImGui::GetWindowDrawList()->AddLine(
+            ImVec2(box.x + pad.x, underlineY),
+            ImVec2(box.x + pad.x + nameSize.x, underlineY),
+            IM_COL32(20, 20, 20, 255),
+            1.0f * dpi);
+    }
+    ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.16f, 0.33f, 0.55f, 1.0f));
     if (paused) ImGui::TextUnformatted("Paused");
     else if (phase == Racing) ImGui::TextUnformatted("Go!");
@@ -4016,7 +4136,10 @@ void DrawTypeRacer(float dpi, ImFont* passageFont) {
 
     const float statusW = 280.0f * dpi;
     const float statusH = 54.0f * dpi;
-    ImGui::SameLine(std::max(statusW + 12.0f * dpi, ImGui::GetContentRegionAvail().x - statusW));
+    const float statsH = 28.0f * dpi;
+    ImGui::SameLine(std::max(statusW + 12.0f * dpi, ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - statusW));
+    if (ImGui::Button("Stats", ImVec2(statusW, statsH))) viewingStats = true;
+    ImGui::SetCursorPosX(std::max(statusW + 12.0f * dpi, ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - statusW));
     const ImVec2 statusPos = ImGui::GetCursorScreenPos();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->AddRect(statusPos, ImVec2(statusPos.x + statusW, statusPos.y + statusH), IM_COL32(20, 20, 20, 255), 0.0f, 0, 2.0f);
@@ -4036,13 +4159,13 @@ void DrawTypeRacer(float dpi, ImFont* passageFont) {
     const float carW = 168.0f * dpi;
     const float carH = carW * (960.0f / 1280.0f);
     const float laneH = carH + 4.0f * dpi;
-    const float labelW = 48.0f * dpi;
+    const float labelW = std::max(48.0f * dpi, ImGui::CalcTextSize(RaceRacerName()).x + 8.0f * dpi);
     const float elapsed = (phase == Racing) ? static_cast<float>(clockNow - raceStart) : 0.0f;
     const float player = passage.empty() ? 0.0f : static_cast<float>(cursor) / static_cast<float>(passage.size());
     const int typedLetters = CountBoardLetters(passage, cursor);
     const int lph = static_cast<int>(std::lround(LettersPerHour(typedLetters, elapsed)));
 
-    ImGui::TextUnformatted("You");
+    ImGui::TextUnformatted(RaceRacerName());
     ImGui::SameLine(labelW);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float lineY = origin.y + laneH * 0.78f;
@@ -4343,7 +4466,13 @@ void UIManager::RenderUI() {
     ImGui::SetCursorPosY(headerTop + std::max(0.0f, (titleH - ImGui::GetFrameHeight()) * 0.5f));
     bool hudOn = hudOverlay.IsActive();
     if (ImGui::Checkbox(hudLabel, &hudOn)) {
-        if (hudOn) hudOverlay.Enter(window, SSVEPBoardLayout);
+        if (hudOn) {
+            float monitorW = 1920.0f;
+            float monitorH = 1080.0f;
+            GetContainingMonitorSize(window, &monitorW, &monitorH);
+            EnsureSSVEPBoardLayout(SSVEPBoardLayout, SSVEPBoardLayoutInit, monitorW, monitorH, m_dpiScale);
+            hudOverlay.Enter(window, SSVEPBoardLayout);
+        }
         else hudOverlay.Leave();
     }
     if (ImGui::IsItemHovered()) {
@@ -4452,6 +4581,15 @@ void UIManager::RenderUI() {
                 ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * m_dpiScale, 14.0f * m_dpiScale));
                 ImGui::BeginChild("##checklistCard", ImVec2(0.0f, -footer), ImGuiChildFlags_Borders);
+
+                static float checklistContentH[5] = {};
+                const float checklistAvailH = ImGui::GetContentRegionAvail().y;
+                if (checklistContentH[checklistStep] > 1.0f
+                    && checklistAvailH > checklistContentH[checklistStep]) {
+                    ImGui::SetCursorPosY(ImGui::GetCursorPosY()
+                        + (checklistAvailH - checklistContentH[checklistStep]) * 0.5f);
+                }
+                const float checklistStartY = ImGui::GetCursorPosY();
 
                 if (checklistStep == 0) {
                     DrawCenteredText("Plug the dongle into your PC port.");
@@ -4685,6 +4823,7 @@ void UIManager::RenderUI() {
                     }
                 }
 
+                checklistContentH[checklistStep] = ImGui::GetCursorPosY() - checklistStartY;
                 ImGui::EndChild();
                 ImGui::PopStyleVar(3);
                 ImGui::PopStyleColor();
@@ -4871,6 +5010,22 @@ void UIManager::RenderUI() {
                 if (i + 1 < 5) ImGui::Dummy(ImVec2(1.0f, frameH));
             }
             if (statusFont) ImGui::PopFont();
+
+            const char* connectLabel = isCheckingImpedance
+                ? "Stop checking and connect to board"
+                : "Connect to board";
+            const float connectH = 40.0f * m_dpiScale;
+            const float connectGap = 8.0f * m_dpiScale;
+            const float remainH = ImGui::GetContentRegionAvail().y;
+            if (remainH > connectH + connectGap) {
+                ImGui::Dummy(ImVec2(1.0f, remainH - connectH - connectGap));
+            }
+            else {
+                ImGui::Spacing();
+            }
+            if (ImGui::Button(connectLabel, ImVec2(-1.0f, connectH))) {
+                reqConnect = true;
+            }
             ImGui::EndChild();
 
             // ===================================
@@ -5010,9 +5165,9 @@ void UIManager::RenderUI() {
         if (DrawLessonChoice("Bands##wavesView", "Bands", wavesView == 1, m_dpiScale)) wavesView = 1;
     }
     else if (lessonStep == 0) {
-        if (DrawLessonChoice("Boards##lightsView", "Boards", lightsView == 0, m_dpiScale)) lightsView = 0;
-        ImGui::SameLine();
         if (DrawLessonChoice("Calibrate##lightsView", "Calibrate", lightsView == 1, m_dpiScale)) lightsView = 1;
+        ImGui::SameLine();
+        if (DrawLessonChoice("Boards##lightsView", "Boards", lightsView == 0, m_dpiScale)) lightsView = 0;
     }
 
     if (lessonStep == 1 && wavesView == 0) {
@@ -5162,6 +5317,10 @@ void UIManager::RenderUI() {
                     ImGui::PopStyleColor(4);
                 }
                 else if (ImGui::Button("HUD Mode", ImVec2(btnW, btnH))) {
+                    float monitorW = 1920.0f;
+                    float monitorH = 1080.0f;
+                    GetContainingMonitorSize(window, &monitorW, &monitorH);
+                    EnsureSSVEPBoardLayout(SSVEPBoardLayout, SSVEPBoardLayoutInit, monitorW, monitorH, m_dpiScale);
                     hudOverlay.Enter(window, SSVEPBoardLayout);
                 }
             }
